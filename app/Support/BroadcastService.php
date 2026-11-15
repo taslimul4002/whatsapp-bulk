@@ -55,6 +55,7 @@ class BroadcastService
                 'template_language' => $template->language, 'scheduled_at' => isset($data['scheduled_at']) ? Carbon::parse($data['scheduled_at'])->utc() : now(),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            app(BroadcastActivity::class)->created($id, $userId);
             foreach ($contacts as $contact) {
                 $components = [];
                 foreach ($variables as $index => $variable) {
@@ -115,9 +116,9 @@ class BroadcastService
         return $variables;
     }
 
-    public function fail(int $recipientId, string $error, ?int $expectedCycle = null, ?string $expectedStatus = null, ?int $expectedAttempt = null): void
+    public function fail(int $recipientId, string $error, ?int $expectedCycle = null, ?string $expectedStatus = null, ?int $expectedAttempt = null, ?int $actorId = null): void
     {
-        DB::transaction(function () use ($recipientId, $error, $expectedCycle, $expectedStatus, $expectedAttempt): void {
+        DB::transaction(function () use ($recipientId, $error, $expectedCycle, $expectedStatus, $expectedAttempt, $actorId): void {
             $recipient = DB::table('broadcast_recipients')->where('id', $recipientId)->lockForUpdate()->first();
             if (! $recipient || in_array($recipient->status, ['failed', 'delivered', 'read'], true)
                 || ($expectedCycle !== null && (int) $recipient->cycle !== $expectedCycle)
@@ -127,6 +128,7 @@ class BroadcastService
             }
             $purchase = DB::table('billing_purchases')->where('id', $recipient->purchase_id)->lockForUpdate()->first();
             DB::table('broadcast_recipients')->where('id', $recipientId)->update(['status' => 'failed', 'error' => $error, 'updated_at' => now()]);
+            app(BroadcastActivity::class)->changed($recipient, 'failed', $actorId);
             $workspaceId = DB::table('broadcasts')->where('id', $recipient->broadcast_id)->value('workspace_id');
             DB::table('credit_ledger')->insertOrIgnore([
                 'workspace_id' => $workspaceId, 'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_refund',
@@ -158,9 +160,9 @@ class BroadcastService
         }, 3);
     }
 
-    public function retry(Workspace $workspace, int $recipientId): void
+    public function retry(Workspace $workspace, int $recipientId, ?int $actorId = null): void
     {
-        DB::transaction(function () use ($workspace, $recipientId): void {
+        DB::transaction(function () use ($workspace, $recipientId, $actorId): void {
             $recipient = DB::table('broadcast_recipients')->where('id', $recipientId)->lockForUpdate()->first();
             abort_unless($recipient && DB::table('broadcasts')->where('id', $recipient->broadcast_id)->where('workspace_id', $workspace->id)->exists(), 404);
             if ($recipient->status !== 'failed') {
@@ -180,6 +182,23 @@ class BroadcastService
                 'status' => 'pending', 'purchase_id' => $source['purchase_id'], 'credit_grant_id' => $source['grant_id'], 'cycle' => $cycle, 'message_id' => null, 'attempts' => 0,
                 'next_attempt_at' => null, 'attempted_at' => null, 'error' => null, 'updated_at' => now(),
             ]);
+            app(BroadcastActivity::class)->changed($recipient, 'pending', $actorId);
+            DB::table('broadcasts')->where('id', $recipient->broadcast_id)->update(['completion_notified_at' => null]);
+        }, 3);
+    }
+
+    /** @param array<string, mixed> $values */
+    public function transition(int $recipientId, int $cycle, int $attempt, string $from, string $to, array $values = []): bool
+    {
+        return DB::transaction(function () use ($recipientId, $cycle, $attempt, $from, $to, $values): bool {
+            $recipient = DB::table('broadcast_recipients')->where('id', $recipientId)->lockForUpdate()->first();
+            if (! $recipient || $recipient->status !== $from || (int) $recipient->cycle !== $cycle || (int) $recipient->attempts !== $attempt) {
+                return false;
+            }
+            DB::table('broadcast_recipients')->where('id', $recipientId)->update([...$values, 'status' => $to, 'updated_at' => now()]);
+            app(BroadcastActivity::class)->changed($recipient, $to);
+
+            return true;
         }, 3);
     }
 
@@ -262,9 +281,11 @@ class BroadcastService
                         ]);
                     }
                 }
+                $status = in_array('read', $statuses, true) ? 'read' : 'delivered';
                 DB::table('broadcast_recipients')->where('id', $recipient->id)->update([
-                    'status' => in_array('read', $statuses, true) ? 'read' : 'delivered', 'error' => null, 'updated_at' => now(),
+                    'status' => $status, 'error' => null, 'updated_at' => now(),
                 ]);
+                app(BroadcastActivity::class)->changed($recipient, $status);
             } elseif (in_array('failed', $statuses, true)) {
                 $this->fail($recipient->id, 'Meta reported delivery failure.', $recipient->cycle, 'sent');
             }

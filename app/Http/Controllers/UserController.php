@@ -45,6 +45,7 @@ class UserController extends Controller
         }
 
         DB::transaction(function () use ($user, $data): void {
+            $revokeTokens = $user->isAdmin() && $data['type'] !== 'admin';
             $user->fill(array_intersect_key($data, array_flip(['name', 'email'])));
             if ($user->isDirty('email')) {
                 $user->email_verified_at = null;
@@ -54,6 +55,9 @@ class UserController extends Controller
             }
             $user->type = $data['type'];
             $user->save();
+            if ($revokeTokens) {
+                $user->tokens()->delete();
+            }
             $this->syncAccess($user, $data);
         });
 

@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\WhatsAppEvent;
 use App\Models\WhatsAppTemplate;
 use App\Support\BroadcastService;
+use App\Support\InboxService;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -58,7 +59,7 @@ class ProcessWhatsAppWebhook implements ShouldBeEncrypted, ShouldQueue
                             ? [$this->businessAccountId, $this->phoneNumberId, $type, $item['id']]
                             : [$this->businessAccountId, $this->phoneNumberId, $type, $item['id'], $item['status'], $item['timestamp'], $item['recipient_id']];
 
-                        WhatsAppEvent::query()->createOrFirst(
+                        $event = WhatsAppEvent::query()->createOrFirst(
                             ['event_key' => hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR))],
                             [
                                 'business_account_id' => $this->businessAccountId,
@@ -73,6 +74,9 @@ class ProcessWhatsAppWebhook implements ShouldBeEncrypted, ShouldQueue
                         );
                         if ($type === 'status') {
                             app(BroadcastService::class)->reconcile($item['id'], $this->phoneNumberId);
+                            app(InboxService::class)->reconcile($this->businessAccountId, $this->phoneNumberId, $item['id']);
+                        } else {
+                            app(InboxService::class)->recordIncoming($event);
                         }
                     }
                 }

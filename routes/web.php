@@ -1,12 +1,16 @@
 <?php
 
+use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\AuthenticatedSessionController;
 use App\Http\Controllers\BillingController;
+use App\Http\Controllers\BroadcastActivityController;
 use App\Http\Controllers\BroadcastController;
 use App\Http\Controllers\ContactClassificationController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\ContactTransferController;
 use App\Http\Controllers\CurrencyController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InboxController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\PayPalWebhookController;
 use App\Http\Controllers\ProfileController;
@@ -34,7 +38,7 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
-    Route::get('/dashboard', fn () => Inertia::render('Dashboard'))->middleware('permission:'.Permissions::Dashboard)->name('dashboard');
+    Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('permission:'.Permissions::Dashboard)->name('dashboard');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'password'])->name('profile.password');
@@ -47,6 +51,12 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces', [WorkspaceController::class, 'store'])->name('workspaces.store');
     Route::get('/contacts', [ContactController::class, 'index'])->middleware('permission:'.Permissions::Contacts)->name('contacts.index');
     Route::get('/broadcasts', [BroadcastController::class, 'index'])->middleware('permission:'.Permissions::Broadcasts)->name('broadcasts.index');
+    Route::prefix('/inbox')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
+        Route::get('/{conversation?}', [InboxController::class, 'index'])->whereNumber('conversation')->name('inbox.index');
+        Route::patch('/{conversation}', [InboxController::class, 'update'])->whereNumber('conversation')->name('inbox.update');
+        Route::post('/{conversation}/notes', [InboxController::class, 'note'])->whereNumber('conversation')->name('inbox.notes');
+        Route::post('/{conversation}/messages', [InboxController::class, 'send'])->whereNumber('conversation')->name('inbox.send');
+    });
     Route::prefix('/workspaces/{workspace}/broadcasts')->middleware(['permission:'.Permissions::Broadcasts, EnsureWorkspaceAccess::class])->group(function (): void {
         Route::get('/', [BroadcastController::class, 'index'])->name('broadcasts.workspace');
         Route::post('/', [BroadcastController::class, 'store'])->name('broadcasts.store');
@@ -68,6 +78,12 @@ Route::middleware('auth')->group(function (): void {
     });
 
     Route::middleware('admin')->group(function (): void {
+        Route::get('/activity', [BroadcastActivityController::class, 'index'])->name('activity.index');
+        Route::post('/activity/notifications/{notification}/read', [BroadcastActivityController::class, 'read'])->name('activity.notifications.read');
+        Route::get('/settings/api-tokens', [ApiTokenController::class, 'index'])->name('api-tokens.index');
+        Route::post('/settings/api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
+        Route::delete('/settings/api-tokens/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');
+        Route::get('/dashboard/recipients.csv', [DashboardController::class, 'export'])->name('dashboard.export');
         Route::get('/settings/billing', [BillingController::class, 'index'])->name('billing.index');
         Route::post('/settings/billing/plans', [BillingController::class, 'storePlan'])->name('billing.plans.store');
         Route::put('/settings/billing/plans/{plan}', [BillingController::class, 'updatePlan'])->whereNumber('plan')->name('billing.plans.update');

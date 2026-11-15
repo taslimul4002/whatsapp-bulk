@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\WhatsAppAccount;
+use App\Support\BroadcastActivity;
 use App\Support\BroadcastService;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -41,6 +42,7 @@ class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
             if (! $account || $account->phone_number_id !== $broadcast->phone_number_id || $account->business_account_id !== $broadcast->business_account_id
                 || ! $contact || ! $contact->opted_in || $contact->phone !== $recipient->phone || $purchase->status !== 'paid' || ! $templateApproved) {
                 DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['status' => 'sending', 'attempted_at' => now(), 'updated_at' => now()]);
+                app(BroadcastActivity::class)->changed($recipient, 'sending');
 
                 return ['failure' => 'Recipient, account, or credit purchase is no longer eligible.', 'cycle' => $recipient->cycle, 'attempts' => $recipient->attempts];
             }
@@ -51,6 +53,7 @@ class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
             DB::table('broadcast_recipients')->where('id', $recipient->id)->update([
                 'status' => 'sending', 'attempts' => $recipient->attempts + 1, 'attempted_at' => now(), 'updated_at' => now(),
             ]);
+            app(BroadcastActivity::class)->changed($recipient, 'sending');
 
             return ['recipient' => $recipient, 'broadcast' => $broadcast, 'account' => $account];
         }, 3);
@@ -78,25 +81,22 @@ class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
                 ]);
         } catch (ConnectionException $exception) {
             Log::warning('Broadcast send outcome is unknown.', ['recipient_id' => $recipient->id]);
-            DB::table('broadcast_recipients')->where('id', $recipient->id)->where('cycle', $recipient->cycle)->where('attempts', $attempt)->where('status', 'sending')
-                ->update(['status' => 'review', 'error' => 'Connection failed; delivery is unknown.', 'updated_at' => now()]);
+            $service->transition($recipient->id, $recipient->cycle, $attempt, 'sending', 'review', ['error' => 'Connection failed; delivery is unknown.']);
 
             return;
         }
         $messageId = $response->json('messages.0.id');
         if ($response->successful() && is_string($messageId) && $messageId !== '' && strlen($messageId) <= 255) {
-            DB::table('broadcast_recipients')->where('id', $recipient->id)->where('cycle', $recipient->cycle)->where('attempts', $attempt)->where('status', 'sending')
-                ->update(['status' => 'sent', 'message_id' => $messageId, 'error' => null, 'updated_at' => now()]);
-            $service->reconcile($messageId, $broadcast->phone_number_id);
+            if ($service->transition($recipient->id, $recipient->cycle, $attempt, 'sending', 'sent', ['message_id' => $messageId, 'error' => null])) {
+                $service->reconcile($messageId, $broadcast->phone_number_id);
+            }
         } elseif ($response->status() === 429 && $recipient->attempts < 2) {
-            DB::table('broadcast_recipients')->where('id', $recipient->id)->where('cycle', $recipient->cycle)->where('attempts', $attempt)->where('status', 'sending')
-                ->update(['status' => 'pending', 'next_attempt_at' => now()->addMinutes(2), 'error' => 'Rate limited by Meta.', 'updated_at' => now()]);
+            $service->transition($recipient->id, $recipient->cycle, $attempt, 'sending', 'pending', ['next_attempt_at' => now()->addMinutes(2), 'error' => 'Rate limited by Meta.']);
         } elseif ($response->status() >= 400 && $response->status() < 500 && $response->status() !== 408) {
             $service->fail($recipient->id, 'Meta rejected the message (HTTP '.$response->status().').', $recipient->cycle, 'sending', $attempt);
         } else {
             Log::warning('Broadcast send outcome is unknown.', ['recipient_id' => $recipient->id, 'http_status' => $response->status()]);
-            DB::table('broadcast_recipients')->where('id', $recipient->id)->where('cycle', $recipient->cycle)->where('attempts', $attempt)->where('status', 'sending')
-                ->update(['status' => 'review', 'error' => 'Meta response did not confirm delivery.', 'updated_at' => now()]);
+            $service->transition($recipient->id, $recipient->cycle, $attempt, 'sending', 'review', ['error' => 'Meta response did not confirm delivery.']);
         }
     }
 }

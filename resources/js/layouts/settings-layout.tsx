@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Coins, CreditCard, MessageCircle } from 'lucide-react';
+import { Coins, CreditCard, KeyRound, MessageCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { usePage } from '@inertiajs/react';
 import type { Shared } from '@/types';
 
-type SettingsSection = 'currency' | 'whatsapp' | 'billing';
+type SettingsSection = 'currency' | 'whatsapp' | 'billing' | 'api-tokens';
 
 export default function SettingsLayout({ section, children }: { section: SettingsSection; children: ReactNode }) {
     const t = useTranslation();
@@ -16,6 +16,7 @@ export default function SettingsLayout({ section, children }: { section: Setting
         { id: 'currency', label: t('currency.title'), href: '/settings/currency', icon: Coins },
         ...(auth.user?.type === 'admin' ? [{ id: 'billing', label: t('billing.title'), href: '/settings/billing', icon: CreditCard }] : []),
         ...(auth.user?.type === 'admin' ? [{ id: 'whatsapp', label: t('whatsapp.title'), href: '/settings/whatsapp', icon: MessageCircle }] : []),
+        ...(auth.user?.type === 'admin' ? [{ id: 'api-tokens', label: t('api_tokens.title'), href: '/settings/api-tokens', icon: KeyRound }] : []),
     ] as const;
 
     return (

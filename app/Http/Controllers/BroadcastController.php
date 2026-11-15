@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
 use App\Models\Workspace;
+use App\Support\BroadcastActivity;
 use App\Support\BroadcastService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -78,7 +79,7 @@ class BroadcastController extends Controller
     {
         abort_unless(DB::table('broadcast_recipients')->where('id', $recipient)->where('broadcast_id', $broadcast)->exists()
             && DB::table('broadcasts')->where('id', $broadcast)->where('workspace_id', $workspace->id)->exists(), 404);
-        $service->retry($workspace, $recipient);
+        $service->retry($workspace, $recipient, request()->user()->id);
 
         return back();
     }
@@ -101,11 +102,12 @@ class BroadcastController extends Controller
                 'reviewed_by' => $request->user()->id, 'reviewed_at' => now(), 'updated_at' => now(),
             ]);
             if ($data['outcome'] === 'failed') {
-                $service->fail($recipient, 'Manually confirmed as not sent.');
+                $service->fail($recipient, 'Manually confirmed as not sent.', actorId: $request->user()->id);
             } else {
                 DB::table('broadcast_recipients')->where('id', $recipient)->update([
                     'status' => 'sent', 'message_id' => $data['message_id'], 'error' => null, 'updated_at' => now(),
                 ]);
+                app(BroadcastActivity::class)->changed($record, 'sent', $request->user()->id);
                 $service->reconcile($data['message_id'], $parent->phone_number_id);
             }
         }, 3);

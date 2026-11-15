@@ -49,6 +49,85 @@ test('broadcasts require permission and workspace membership', function () {
     $this->assertDatabaseCount('broadcasts', 0);
 });
 
+test('broadcast activity and notifications record transitions once and are administrator scoped', function () {
+    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    $secondAdmin = User::factory()->create(['type' => 'admin']);
+    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $recipient = DB::table('broadcast_recipients')->first();
+    $this->assertDatabaseHas('broadcast_activities', ['broadcast_id' => $recipient->broadcast_id, 'event' => 'created', 'actor_id' => $admin->id]);
+    app(BroadcastService::class)->fail($recipient->id, 'Failure');
+    app(BroadcastService::class)->fail($recipient->id, 'Failure');
+    $this->assertDatabaseHas('broadcast_activities', ['recipient_id' => $recipient->id, 'from_status' => 'pending', 'to_status' => 'failed']);
+    expect($admin->notifications()->count())->toBe(1);
+    expect($admin->notifications()->first()->data['recipient_id'])->toBe($recipient->id);
+    $this->artisan('broadcasts:dispatch')->assertSuccessful();
+    $this->artisan('broadcasts:dispatch')->assertSuccessful();
+    expect($admin->notifications()->count())->toBe(2);
+    expect($secondAdmin->notifications()->count())->toBe(2);
+    $notification = $admin->unreadNotifications()->firstOrFail();
+    $this->get('/activity')->assertOk()->assertInertia(fn ($page) => $page->has('activities.data', 2)->has('notifications.data', 2));
+    $this->actingAs($secondAdmin)->post("/activity/notifications/{$notification->id}/read")->assertNotFound();
+    $this->actingAs($admin)->post("/activity/notifications/{$notification->id}/read")->assertRedirect();
+    expect($admin->notifications()->whereKey($notification->id)->first()->read_at)->not->toBeNull();
+    $user = User::factory()->create();
+    $this->actingAs($user)->get('/activity')->assertForbidden();
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('broadcast_activities', ['recipient_id' => $recipient->id, 'from_status' => 'failed', 'to_status' => 'pending', 'actor_id' => $admin->id]);
+    Queue::fake();
+    $this->artisan('broadcasts:dispatch')->assertSuccessful();
+    expect($admin->notifications()->count())->toBe(2);
+    app(BroadcastService::class)->transition($recipient->id, 2, 0, 'pending', 'sent');
+    $this->artisan('broadcasts:dispatch')->assertSuccessful();
+    expect($admin->notifications()->count())->toBe(3);
+});
+
+test('completion waits for all recipients including uncertain sends and records send transitions', function () {
+    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    Contact::factory()->count(2)->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $recipients = DB::table('broadcast_recipients')->orderBy('id')->get();
+    Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.activity']]])]);
+    (new SendBroadcastRecipient($recipients[0]->id))->handle(app(BroadcastService::class));
+    $this->assertDatabaseHas('broadcast_activities', ['recipient_id' => $recipients[0]->id, 'from_status' => 'pending', 'to_status' => 'sending']);
+    $this->assertDatabaseHas('broadcast_activities', ['recipient_id' => $recipients[0]->id, 'from_status' => 'sending', 'to_status' => 'sent']);
+    Queue::fake();
+    $this->artisan('broadcasts:dispatch')->assertSuccessful();
+    expect($admin->notifications()->count())->toBe(0);
+    app(BroadcastService::class)->transition($recipients[1]->id, 1, 0, 'pending', 'review');
+    $this->artisan('broadcasts:dispatch')->assertSuccessful();
+    expect($admin->notifications()->count())->toBe(0);
+    app(BroadcastService::class)->transition($recipients[1]->id, 1, 0, 'review', 'sent');
+    $this->artisan('broadcasts:dispatch')->assertSuccessful();
+    expect($admin->notifications()->count())->toBe(1);
+});
+
+test('administrator dashboard and csv report include workspace recipient statuses', function () {
+    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $recipient = DB::table('broadcast_recipients')->first();
+
+    $this->get('/dashboard')->assertOk()->assertInertia(fn ($page) => $page
+        ->where('workspaces.0.id', $workspace->id)
+        ->where('workspaces.0.broadcasts', 1)
+        ->where('statuses.0.status', 'pending')
+        ->where('statuses.0.total', 1));
+    $this->get('/dashboard/recipients.csv')->assertOk()
+        ->assertStreamedContent("workspace_id,broadcast_id,recipient_id,status\n{$workspace->id},{$recipient->broadcast_id},{$recipient->id},pending\n");
+});
+
+test('global dashboard reporting is unavailable to non administrators', function () {
+    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => 'dashboard.view']);
+    $this->actingAs($user)->get('/dashboard')->assertOk()->assertInertia(fn ($page) => $page
+        ->where('workspaces', [])->where('statuses', []));
+    $this->get('/dashboard/recipients.csv')->assertForbidden();
+    auth()->logout();
+    $this->get('/dashboard/recipients.csv')->assertRedirect('/login');
+});
+
 test('creation reserves one credit per opted-in recipient and is idempotent', function () {
     [$admin, $workspace, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true, 'name' => 'Alice']);

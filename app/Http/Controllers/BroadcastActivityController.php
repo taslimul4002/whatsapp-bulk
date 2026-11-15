@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class BroadcastActivityController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        return Inertia::render('BroadcastActivity', [
+            'notifications' => $request->user()->notifications()->orderByDesc('created_at')
+                ->paginate(20, ['id', 'data', 'read_at', 'created_at'], 'notifications')->withQueryString(),
+            'activities' => DB::table('broadcast_activities')
+                ->join('broadcasts', 'broadcasts.id', '=', 'broadcast_activities.broadcast_id')
+                ->leftJoin('users', 'users.id', '=', 'broadcast_activities.actor_id')
+                ->orderByDesc('broadcast_activities.id')
+                ->paginate(50, ['broadcast_activities.*', 'broadcasts.name as broadcast_name', 'broadcasts.workspace_id', 'users.name as actor_name'], 'activities')
+                ->withQueryString(),
+        ]);
+    }
+
+    public function read(Request $request, string $notification): RedirectResponse
+    {
+        $request->user()->notifications()->whereKey($notification)->firstOrFail()->markAsRead();
+
+        return back();
+    }
+}
