@@ -197,6 +197,7 @@ class TranslationSeeder extends Seeder
         'contacts.email' => ['en' => 'Email', 'ar' => 'البريد الإلكتروني'],
         'contacts.opted_in' => ['en' => 'Opted in', 'ar' => 'موافق على التواصل'],
         'contacts.opted_out' => ['en' => 'Opted out', 'ar' => 'غير موافق على التواصل'],
+        'contacts.opt_out_requires_admin' => ['en' => 'This number has opted out. An administrator must confirm consent before messages can be sent again.', 'ar' => 'ألغى هذا الرقم الاشتراك. يجب على مسؤول تأكيد الموافقة قبل إرسال الرسائل مجدداً.'],
         'contacts.groups' => ['en' => 'Groups', 'ar' => 'المجموعات'],
         'contacts.tags' => ['en' => 'Tags', 'ar' => 'الوسوم'],
         'contacts.create' => ['en' => 'Add contact', 'ar' => 'إضافة جهة اتصال'],

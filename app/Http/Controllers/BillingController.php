@@ -74,20 +74,50 @@ class BillingController extends Controller
     public function purchase(Request $request, PayPalClient $paypal): \Symfony\Component\HttpFoundation\Response
     {
         $data = $request->validate([
+            'request_id' => ['required', 'uuid'],
             'workspace_id' => ['required', 'integer', 'exists:workspaces,id'],
             'plan_id' => ['required', 'integer', 'exists:billing_plans,id'],
         ]);
-        $plan = DB::table('billing_plans')->where('id', $data['plan_id'])->where('active', true)->first();
-        if (! $plan) {
-            throw ValidationException::withMessages(['plan_id' => 'The selected plan is not active.']);
+        $id = DB::transaction(function () use ($data, $request): int {
+            $existing = DB::table('billing_purchases')->where('request_id', $data['request_id'])->lockForUpdate()->first();
+            if ($existing) {
+                if ((int) $existing->workspace_id !== (int) $data['workspace_id']
+                    || (int) $existing->plan_id !== (int) $data['plan_id']
+                    || (int) $existing->created_by !== (int) $request->user()->id) {
+                    throw ValidationException::withMessages(['request_id' => 'This request has already been used.']);
+                }
+
+                return (int) $existing->id;
+            }
+
+            $plan = DB::table('billing_plans')->where('id', $data['plan_id'])->where('active', true)->first();
+            if (! $plan) {
+                throw ValidationException::withMessages(['plan_id' => 'The selected plan is not active.']);
+            }
+
+            DB::table('billing_purchases')->insertOrIgnore([
+                'workspace_id' => $data['workspace_id'], 'plan_id' => $plan->id, 'created_by' => $request->user()->id,
+                'plan_name' => $plan->name, 'price_cents' => $plan->price_cents, 'credits' => $plan->credits,
+                'expiry_days' => $plan->expiry_days, 'status' => 'creating', 'request_id' => $data['request_id'],
+                'capture_request_id' => (string) Str::uuid(),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+
+            $purchase = DB::table('billing_purchases')->where('request_id', $data['request_id'])->lockForUpdate()->first();
+            if (! $purchase
+                || (int) $purchase->workspace_id !== (int) $data['workspace_id']
+                || (int) $purchase->plan_id !== (int) $data['plan_id']
+                || (int) $purchase->created_by !== (int) $request->user()->id) {
+                throw ValidationException::withMessages(['request_id' => 'This request has already been used.']);
+            }
+
+            return (int) $purchase->id;
+        }, 3);
+        $purchase = DB::table('billing_purchases')->where('id', $id)->first();
+        if ($purchase->status === 'paid') {
+            return back();
         }
-        $id = DB::table('billing_purchases')->insertGetId([
-            'workspace_id' => $data['workspace_id'], 'plan_id' => $plan->id, 'created_by' => $request->user()->id,
-            'plan_name' => $plan->name, 'price_cents' => $plan->price_cents, 'credits' => $plan->credits,
-            'expiry_days' => $plan->expiry_days, 'status' => 'creating', 'request_id' => (string) Str::uuid(),
-            'capture_request_id' => (string) Str::uuid(),
-            'created_at' => now(), 'updated_at' => now(),
-        ]);
+        abort_unless(in_array($purchase->status, ['creating', 'pending'], true), 409);
 
         return $this->checkout($id, $paypal);
     }

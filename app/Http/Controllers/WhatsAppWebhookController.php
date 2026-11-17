@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\ProcessWhatsAppWebhook;
 use App\Models\WhatsAppAccount;
+use App\Support\ContactOptOutService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
@@ -22,7 +23,7 @@ class WhatsAppWebhookController extends Controller
         return response($challenge, 200)->header('Content-Type', 'text/plain');
     }
 
-    public function receive(Request $request): Response
+    public function receive(Request $request, ContactOptOutService $optOuts): Response
     {
         $account = WhatsAppAccount::find(1);
         $signature = $request->header('X-Hub-Signature-256');
@@ -73,6 +74,7 @@ class WhatsAppWebhookController extends Controller
             }
         }
 
+        $optOuts->applyWebhook($payload, $account->business_account_id, $account->phone_number_id);
         ProcessWhatsAppWebhook::dispatch($payload, $account->business_account_id, $account->phone_number_id);
 
         return response('EVENT_RECEIVED', 200)->header('Content-Type', 'text/plain');

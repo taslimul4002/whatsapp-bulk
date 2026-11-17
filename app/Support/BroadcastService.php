@@ -202,6 +202,25 @@ class BroadcastService
         }, 3);
     }
 
+    public function reviewUnexpectedFailure(int $recipientId): bool
+    {
+        return DB::transaction(function () use ($recipientId): bool {
+            $recipient = DB::table('broadcast_recipients')->where('id', $recipientId)->lockForUpdate()->first();
+            if (! $recipient || $recipient->status !== 'sending') {
+                return false;
+            }
+
+            DB::table('broadcast_recipients')->where('id', $recipientId)->update([
+                'status' => 'review',
+                'error' => 'The send job failed before delivery could be confirmed.',
+                'updated_at' => now(),
+            ]);
+            app(BroadcastActivity::class)->changed($recipient, 'review');
+
+            return true;
+        }, 3);
+    }
+
     /** @return list<array{purchase_id: int, grant_id: ?int, balance: int}> */
     private function availableBalances(int $workspaceId): array
     {

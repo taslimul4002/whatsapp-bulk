@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Workspace;
+use App\Support\ContactOptOutService;
 use App\Support\ContactSpreadsheet;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -11,16 +12,19 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ContactTransferController extends Controller
 {
-    public function import(Request $request, Workspace $workspace, ContactSpreadsheet $spreadsheet): RedirectResponse
+    public function import(Request $request, Workspace $workspace, ContactSpreadsheet $spreadsheet, ContactOptOutService $optOuts): RedirectResponse
     {
         $request->validate(['file' => ['required', 'file', 'max:2048']]);
         $rows = $spreadsheet->read($request->file('file'));
-        DB::transaction(function () use ($workspace, $rows): void {
+        DB::transaction(function () use ($workspace, $rows, $request, $optOuts): void {
             foreach ($rows as $row) {
                 $existing = $workspace->contacts()->where('phone', $row['phone'])->first();
                 if ($existing) {
                     $existing->update(['name' => $row['name'], 'email' => $row['email']]);
                 } else {
+                    if ($row['opted_in']) {
+                        $optOuts->recordConsent($row['phone'], $request->user()->isAdmin(), 'file');
+                    }
                     $workspace->contacts()->create($row);
                 }
             }

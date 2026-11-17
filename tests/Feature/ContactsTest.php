@@ -5,9 +5,11 @@ use App\Models\ContactGroup;
 use App\Models\ContactTag;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\ContactOptOutService;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -159,6 +161,81 @@ test('xlsx import and export use real spreadsheets and reject formulas', functio
     }
 });
 
+test('only an administrator can re-consent an opted-out number', function () {
+    $workspace = Workspace::factory()->create();
+    $contact = Contact::factory()->create([
+        'workspace_id' => $workspace->id,
+        'phone' => '+966501234567',
+        'opted_in' => true,
+    ]);
+    app(ContactOptOutService::class)->applyIncoming([
+        'type' => 'text',
+        'from' => '966501234567',
+        'timestamp' => (string) now()->timestamp,
+        'text' => ['body' => 'STOP'],
+    ]);
+    $member = User::factory()->create();
+    $member->workspaces()->attach($workspace);
+    $member->permissions()->create(['permission' => Permissions::Contacts]);
+    $base = "/workspaces/{$workspace->id}/contacts";
+    $data = ['name' => $contact->name, 'phone' => $contact->phone, 'email' => $contact->email, 'opted_in' => true, 'groups' => [], 'tags' => []];
+
+    $this->actingAs($member)->put("$base/{$contact->id}", $data)->assertSessionHasErrors('opted_in');
+    expect($contact->fresh()->opted_in)->toBeFalse();
+
+    $admin = User::factory()->create(['type' => 'admin']);
+    $this->actingAs($admin)->put("$base/{$contact->id}", $data)->assertSessionHasNoErrors();
+
+    expect($contact->fresh()->opted_in)->toBeTrue();
+    $this->assertDatabaseHas('contact_opt_outs', ['phone' => $contact->phone]);
+    expect(DB::table('contact_opt_outs')->where('phone', $contact->phone)->value('opted_in_at'))->not->toBeNull();
+});
+
+test('contact imports cannot restore an opted-out number without administrator consent', function () {
+    $workspace = Workspace::factory()->create();
+    app(ContactOptOutService::class)->applyIncoming([
+        'type' => 'text',
+        'from' => '966501234567',
+        'timestamp' => (string) now()->timestamp,
+        'text' => ['body' => 'STOP'],
+    ]);
+    $member = User::factory()->create();
+    $member->workspaces()->attach($workspace);
+    $member->permissions()->create(['permission' => Permissions::Contacts]);
+    $csv = "name,phone,email,opted_in\nJane,+966501234567,,1\n";
+
+    $this->actingAs($member)->post("/workspaces/{$workspace->id}/contacts/import", [
+        'file' => UploadedFile::fake()->createWithContent('contacts.csv', $csv),
+    ])->assertSessionHasErrors('file');
+
+    $this->assertDatabaseMissing('contacts', ['workspace_id' => $workspace->id, 'phone' => '+966501234567']);
+    $this->assertDatabaseHas('contact_opt_outs', ['phone' => '+966501234567', 'opted_in_at' => null]);
+});
+
+test('replaying an older opt-out message does not undo administrator re-consent', function () {
+    $workspace = Workspace::factory()->create();
+    $contact = Contact::factory()->create([
+        'workspace_id' => $workspace->id,
+        'phone' => '+966501234567',
+        'opted_in' => true,
+    ]);
+    $stopMessage = [
+        'type' => 'text',
+        'from' => '966501234567',
+        'timestamp' => (string) now()->subMinute()->timestamp,
+        'text' => ['body' => 'STOP'],
+    ];
+    $optOuts = app(ContactOptOutService::class);
+    $optOuts->applyIncoming($stopMessage);
+    $data = ['name' => $contact->name, 'phone' => $contact->phone, 'email' => $contact->email, 'opted_in' => true, 'groups' => [], 'tags' => []];
+
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->put("/workspaces/{$workspace->id}/contacts/{$contact->id}", $data)
+        ->assertSessionHasNoErrors();
+    $optOuts->applyIncoming($stopMessage);
+
+    expect($contact->fresh()->opted_in)->toBeTrue();
+});
 test('guests cannot access contacts', function () {
     $this->get('/contacts')->assertRedirect('/login');
     $workspace = Workspace::factory()->create();

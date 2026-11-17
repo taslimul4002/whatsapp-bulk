@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\WhatsAppEvent;
 use App\Models\WhatsAppTemplate;
 use App\Support\BroadcastService;
+use App\Support\ContactOptOutService;
 use App\Support\InboxService;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -76,6 +77,7 @@ class ProcessWhatsAppWebhook implements ShouldBeEncrypted, ShouldQueue
                             app(BroadcastService::class)->reconcile($item['id'], $this->phoneNumberId);
                             app(InboxService::class)->reconcile($this->businessAccountId, $this->phoneNumberId, $item['id']);
                         } else {
+                            app(ContactOptOutService::class)->applyIncoming($item);
                             app(InboxService::class)->recordIncoming($event);
                         }
                     }

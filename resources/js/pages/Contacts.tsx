@@ -29,6 +29,7 @@ function ContactForm({ workspace, contact, groups, tags, onCancel }: { workspace
         <Field label={t('contacts.phone')} error={form.errors.phone}><Input value={form.data.phone} onChange={event => form.setData('phone', event.target.value)} placeholder="+966501234567" required /></Field>
         <Field label={t('contacts.email')} error={form.errors.email}><Input type="email" value={form.data.email} onChange={event => form.setData('email', event.target.value)} /></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.data.opted_in} onChange={event => form.setData('opted_in', event.target.checked)} />{t('contacts.opted_in')}</label>
+        {form.errors.opted_in && <p role="alert" className="text-sm text-red-600">{t(form.errors.opted_in)}</p>}
         {(['groups', 'tags'] as const).map(kind => <fieldset key={kind} className="flex flex-wrap gap-3">
             <legend className="mb-2 text-sm font-medium">{t(`contacts.${kind}`)}</legend>
             {(kind === 'groups' ? groups : tags).map(item => <label key={item.id} className="flex items-center gap-2 text-sm">

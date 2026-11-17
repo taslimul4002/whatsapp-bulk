@@ -48,7 +48,7 @@ function PlanForm({ plan }: { plan?: Plan }) {
 
 export default function BillingSettings({ plans, workspaces, purchases, ledger, transactions, balances }: Props) {
     const t = useTranslation();
-    const purchase = useForm({ workspace_id: '', plan_id: '' });
+    const purchase = useForm({ request_id: crypto.randomUUID(), workspace_id: '', plan_id: '' });
     const money = (cents: number) => `USD ${(cents / 100).toFixed(2)}`;
     function buy(event: FormEvent) {
         event.preventDefault();
@@ -64,12 +64,12 @@ export default function BillingSettings({ plans, workspaces, purchases, ledger, 
         <Panel title={t('billing.purchase')}>
             <form onSubmit={buy} className="flex flex-col gap-4">
                 <Field label={t('billing.workspace')} error={purchase.errors.workspace_id}>
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.workspace_id} onChange={e => purchase.setData('workspace_id', e.target.value)}>
+                    <select className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.workspace_id} onChange={e => purchase.setData(data => ({ ...data, workspace_id: e.target.value, request_id: crypto.randomUUID() }))}>
                         <option value="">{t('billing.select')}</option>{workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
                     </select>
                 </Field>
                 <Field label={t('billing.package')} error={purchase.errors.plan_id}>
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.plan_id} onChange={e => purchase.setData('plan_id', e.target.value)}>
+                    <select className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.plan_id} onChange={e => purchase.setData(data => ({ ...data, plan_id: e.target.value, request_id: crypto.randomUUID() }))}>
                         <option value="">{t('billing.select')}</option>{plans.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name} — {money(p.price_cents)} — {p.credits}</option>)}
                     </select>
                 </Field>

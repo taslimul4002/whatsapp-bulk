@@ -90,11 +90,44 @@ test('checkout creates a price snapshot and does not grant credits', function ()
             'id' => 'ORDER123', 'links' => [['rel' => 'payer-action', 'href' => 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER123']],
         ]),
     ]);
-    $this->actingAs(billingAdmin())->post('/settings/billing/purchases', ['workspace_id' => $workspace->id, 'plan_id' => $plan])->assertRedirect();
+    $requestId = (string) Str::uuid();
+    $data = ['request_id' => $requestId, 'workspace_id' => $workspace->id, 'plan_id' => $plan];
+    $this->actingAs(billingAdmin())->post('/settings/billing/purchases', $data)->assertRedirect();
+    $this->post('/settings/billing/purchases', $data)->assertRedirect();
     $this->assertDatabaseHas('billing_purchases', ['workspace_id' => $workspace->id, 'status' => 'pending', 'price_cents' => 1000, 'credits' => 100, 'paypal_order_id' => 'ORDER123']);
+    $this->assertDatabaseCount('billing_purchases', 1);
     $this->assertDatabaseCount('credit_ledger', 0);
     Http::assertSent(fn ($request) => str_ends_with($request->url(), '/v2/checkout/orders')
         && $request['purchase_units'][0]['amount']['value'] === '10.00');
+});
+
+test('a purchase idempotency key cannot be reused for a different workspace or plan', function () {
+    billingHttp();
+    $workspace = Workspace::factory()->create();
+    $otherWorkspace = Workspace::factory()->create();
+    $plan = DB::table('billing_plans')->insertGetId([
+        'name' => 'Package', 'price_cents' => 1000, 'credits' => 100, 'active' => true,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $otherPlan = DB::table('billing_plans')->insertGetId([
+        'name' => 'Other Package', 'price_cents' => 2000, 'credits' => 200, 'active' => true,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    Http::fake([
+        '*/v1/oauth2/token' => Http::response(['access_token' => 'token']),
+        '*/v2/checkout/orders' => Http::response([
+            'id' => 'ORDER123', 'links' => [['rel' => 'payer-action', 'href' => 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER123']],
+        ]),
+    ]);
+    $requestId = (string) Str::uuid();
+    $this->actingAs(billingAdmin())->post('/settings/billing/purchases', [
+        'request_id' => $requestId, 'workspace_id' => $workspace->id, 'plan_id' => $plan,
+    ])->assertRedirect();
+    $this->post('/settings/billing/purchases', [
+        'request_id' => $requestId, 'workspace_id' => $otherWorkspace->id, 'plan_id' => $otherPlan,
+    ])->assertSessionHasErrors('request_id');
+
+    $this->assertDatabaseCount('billing_purchases', 1);
 });
 
 test('a browser return grants no credits and repeated server capture grants them once', function () {

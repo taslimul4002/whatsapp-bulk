@@ -363,6 +363,29 @@ test('interrupted sending is marked for review rather than resent', function () 
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
 });
 
+test('queue worker marks an unexpected send exception for review without refunding or resending', function () {
+    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $recipient = DB::table('broadcast_recipients')->first();
+    DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['components' => 'not-json']);
+    config(['queue.default' => 'database']);
+    Http::preventStrayRequests();
+    SendBroadcastRecipient::dispatch($recipient->id);
+
+    $this->artisan('queue:work', ['--once' => true, '--no-interaction' => true])->assertSuccessful();
+
+    $this->assertDatabaseHas('broadcast_recipients', [
+        'id' => $recipient->id,
+        'status' => 'review',
+        'attempts' => 1,
+        'error' => 'The send job failed before delivery could be confirmed.',
+    ]);
+    $this->assertDatabaseCount('jobs', 0);
+    $this->assertDatabaseCount('failed_jobs', 1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+});
+
 test('external purchase refunds stop pending sends and do not restore spendable credits', function () {
     [$admin, $workspace, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
@@ -375,6 +398,24 @@ test('external purchase refunds stop pending sends and do not restore spendable 
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'failed']);
     $this->assertDatabaseHas('billing_purchases', ['id' => $purchase, 'status' => 'review']);
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(0);
+});
+
+test('active global opt-outs block sends even if a contact is incorrectly still opted in', function () {
+    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    $contact = Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $recipient = DB::table('broadcast_recipients')->first();
+    DB::table('contact_opt_outs')->insert([
+        'phone' => $contact->phone, 'opted_out_at' => now(), 'opted_in_at' => null,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    Http::preventStrayRequests();
+
+    (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
+
+    $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'failed']);
+    $this->assertDatabaseHas('contacts', ['id' => $contact->id, 'opted_in' => true]);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
 test('a template without variables is sent without an empty components array', function () {

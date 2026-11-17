@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\SaveContactRequest;
 use App\Models\Workspace;
+use App\Support\ContactOptOutService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,10 +36,13 @@ class ContactController extends Controller
         ]);
     }
 
-    public function store(SaveContactRequest $request, Workspace $workspace): RedirectResponse
+    public function store(SaveContactRequest $request, Workspace $workspace, ContactOptOutService $optOuts): RedirectResponse
     {
         $data = $request->validated();
-        DB::transaction(function () use ($workspace, $data): void {
+        DB::transaction(function () use ($workspace, $data, $request, $optOuts): void {
+            if ($data['opted_in']) {
+                $optOuts->recordConsent($data['phone'], $request->user()->isAdmin());
+            }
             $contact = $workspace->contacts()->create($data);
             $contact->groups()->sync($data['groups']);
             $contact->tags()->sync($data['tags']);
@@ -47,11 +51,14 @@ class ContactController extends Controller
         return back()->with('success', 'flash.contact_saved');
     }
 
-    public function update(SaveContactRequest $request, Workspace $workspace, int $contact): RedirectResponse
+    public function update(SaveContactRequest $request, Workspace $workspace, int $contact, ContactOptOutService $optOuts): RedirectResponse
     {
         $record = $workspace->contacts()->findOrFail($contact);
         $data = $request->validated();
-        DB::transaction(function () use ($record, $data): void {
+        DB::transaction(function () use ($record, $data, $request, $optOuts): void {
+            if ($data['opted_in']) {
+                $optOuts->recordConsent($data['phone'], $request->user()->isAdmin());
+            }
             $record->update($data);
             $record->groups()->sync($data['groups']);
             $record->tags()->sync($data['tags']);
