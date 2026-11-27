@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['name', 'phone', 'email', 'opted_in'])]
+#[Fillable(['name', 'phone', 'email', 'company', 'opted_in'])]
 class Contact extends Model
 {
     /** @use HasFactory<ContactFactory> */

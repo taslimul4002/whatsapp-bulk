@@ -27,6 +27,7 @@ class SaveContactRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'regex:/^\+[1-9][0-9]{6,14}$/', Rule::unique('contacts')->where('workspace_id', $this->route('workspace')->id)->ignore($this->route('contact'))],
             'email' => ['nullable', 'email', 'max:255'],
+            'company' => ['sometimes', 'nullable', 'string', 'max:255'],
             'opted_in' => ['required', 'boolean'],
             'groups' => ['present', 'array'],
             'groups.*' => ['integer', 'distinct', Rule::exists('contact_groups', 'id')->where('workspace_id', $this->route('workspace')->id)],
