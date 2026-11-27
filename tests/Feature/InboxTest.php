@@ -3,6 +3,7 @@
 use App\Jobs\ProcessWhatsAppWebhook;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
+use App\Notifications\InboxAlert;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -131,4 +132,75 @@ test('delivery events reconcile replies even if they arrive before the send resp
         'body' => 'Reply', 'request_id' => (string) Str::uuid(),
     ])->assertSessionHasNoErrors();
     $this->assertDatabaseHas('inbox_messages', ['provider_id' => 'outgoing', 'status' => 'delivered']);
+});
+
+test('assignment and incoming messages notify only the assigned inbox user once', function () {
+    inboxAccount();
+    incomingInboxMessage('first', now()->subMinute()->timestamp);
+    $conversation = DB::table('inbox_conversations')->value('id');
+    $admin = User::factory()->create(['type' => 'admin']);
+    $assignee = User::factory()->create();
+    $assignee->permissions()->create(['permission' => 'inbox.manage']);
+
+    $this->actingAs($admin)->patch("/inbox/$conversation", ['status' => 'open', 'assigned_to' => $assignee->id])->assertSessionHasNoErrors();
+    $this->patch("/inbox/$conversation", ['status' => 'open', 'assigned_to' => $assignee->id])->assertSessionHasNoErrors();
+    incomingInboxMessage('second', now()->timestamp);
+    incomingInboxMessage('second', now()->timestamp);
+
+    expect($assignee->notifications()->where('type', InboxAlert::class)->count())->toBe(2);
+    expect($admin->notifications()->where('type', InboxAlert::class)->count())->toBe(0);
+    $assignee->permissions()->delete();
+    incomingInboxMessage('third', now()->timestamp);
+    expect($assignee->notifications()->where('type', InboxAlert::class)->count())->toBe(2);
+});
+
+test('inbox notifications require permission and can only be read by their recipient', function () {
+    $user = User::factory()->create();
+    $other = User::factory()->create();
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    $other->permissions()->create(['permission' => 'inbox.manage']);
+    $user->notify(new InboxAlert(1, 'assigned'));
+    $notification = $user->notifications()->firstOrFail();
+
+    $this->get('/notifications')->assertRedirect('/login');
+    $this->actingAs($other)->post("/notifications/{$notification->id}/read")->assertNotFound();
+    $this->actingAs($user)->get('/notifications')->assertInertia(fn (Assert $page) => $page->has('notifications.data', 1));
+    $this->post('/notifications/read-all')->assertRedirect();
+    expect($user->notifications()->firstOrFail()->read_at)->not->toBeNull();
+    $user->permissions()->delete();
+    $this->get('/notifications')->assertForbidden();
+    $this->post("/notifications/{$notification->id}/read")->assertForbidden();
+});
+
+test('dashboard inbox statistics require both dashboard and inbox permissions', function () {
+    inboxAccount();
+    incomingInboxMessage('dashboard', now()->timestamp);
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => 'dashboard.view']);
+    $this->actingAs($user)->get('/dashboard')->assertInertia(fn (Assert $page) => $page->where('inboxStats', null));
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    $this->get('/dashboard?days=30')->assertInertia(fn (Assert $page) => $page
+        ->where('days', 30)
+        ->where('inboxStats.newConversations', 1)
+        ->where('inboxStats.openConversations', 1)
+        ->where('inboxStats.unassignedConversations', 1)
+        ->where('inboxStats.incomingMessages', 1));
+    $user->permissions()->where('permission', 'dashboard.view')->delete();
+    $this->get('/dashboard')->assertForbidden();
+});
+
+test('dashboard reporting periods filter incoming messages and new conversations', function () {
+    inboxAccount();
+    incomingInboxMessage('older', now()->subDays(10)->timestamp);
+    DB::table('inbox_conversations')->update(['created_at' => now()->subDays(10)]);
+    incomingInboxMessage('recent', now()->subDay()->timestamp);
+    $user = User::factory()->create(['type' => 'admin']);
+
+    $this->actingAs($user)->get('/dashboard?days=7')->assertInertia(fn (Assert $page) => $page
+        ->where('inboxStats.newConversations', 0)
+        ->where('inboxStats.incomingMessages', 1));
+    $this->get('/dashboard?days=30')->assertInertia(fn (Assert $page) => $page
+        ->where('inboxStats.newConversations', 1)
+        ->where('inboxStats.incomingMessages', 2));
+    $this->get('/dashboard?days=8')->assertSessionHasErrors('days');
 });

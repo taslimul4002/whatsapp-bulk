@@ -21,12 +21,14 @@ export default function SettingsLayout({ section, children }: { section: Setting
 
     return (
         <AppLayout title={t('settings.title')}>
-            <h1 className="text-2xl font-semibold">{t('settings.title')}</h1>
-            <div className="grid gap-6 md:grid-cols-[12rem_minmax(0,1fr)]">
-                <nav aria-label={t('settings.title')} className="flex flex-col gap-1">
+            <div>
+                <h1 className="text-2xl font-semibold tracking-tight">{t('settings.title')}</h1>
+            </div>
+            <div className="grid items-start gap-5 md:grid-cols-[13rem_minmax(0,1fr)] lg:gap-6">
+                <nav aria-label={t('settings.title')} className="flex flex-col gap-1 rounded-2xl border border-border/80 bg-card p-2 shadow-sm md:sticky md:top-24">
                     {sections.map(({ id, label, href, icon: Icon }) => (
                         <Link key={id} href={href} aria-current={section === id ? 'page' : undefined}
-                            className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground', section === id && 'bg-muted text-primary')}>
+                            className={cn('flex min-h-10 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground', section === id && 'bg-primary/10 text-primary')}>
                             <Icon size={18} aria-hidden="true" />
                             {label}
                         </Link>

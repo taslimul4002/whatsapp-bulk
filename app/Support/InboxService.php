@@ -2,8 +2,10 @@
 
 namespace App\Support;
 
+use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppEvent;
+use App\Notifications\InboxAlert;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +57,12 @@ class InboxService
                 'provider_id' => $event->message_id, 'status' => 'received', 'occurred_at' => $occurredAt,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            if ($conversation->assigned_to) {
+                $assignee = User::find($conversation->assigned_to);
+                if ($assignee?->hasPermission(Permissions::Inbox)) {
+                    $assignee->notify(new InboxAlert((int) $conversation->id, 'message'));
+                }
+            }
             if (! $conversation->last_customer_at || $occurredAt->gte(Carbon::parse($conversation->last_customer_at))) {
                 DB::table('inbox_conversations')->where('id', $conversation->id)->update([
                     'last_customer_at' => $occurredAt, 'customer_name' => $name ?? $conversation->customer_name,

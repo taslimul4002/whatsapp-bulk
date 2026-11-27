@@ -15,26 +15,38 @@
 }
 
 :root {
-    --background: #f7f8fa;
-    --foreground: #17212b;
+    color-scheme: light;
+    --background: #f4f7f5;
+    --foreground: #17221e;
     --card: #ffffff;
-    --border: #e2e8e8;
+    --border: #e0e8e3;
     --primary: #087c62;
     --primary-foreground: #ffffff;
-    --muted: #edf2f1;
-    --muted-foreground: #637471;
+    --muted: #edf2ef;
+    --muted-foreground: #63736b;
 }
 
 .dark {
-    --background: #111b1a;
-    --foreground: #e8f0ee;
-    --card: #182625;
-    --border: #30423f;
-    --primary: #2cab86;
-    --primary-foreground: #071b15;
-    --muted: #243633;
-    --muted-foreground: #a7bbb5;
+    color-scheme: dark;
+    --background: #0e1512;
+    --foreground: #e8efeb;
+    --card: #151f1b;
+    --border: #2a3932;
+    --primary: #39bd91;
+    --primary-foreground: #071710;
+    --muted: #1d2a24;
+    --muted-foreground: #a2b3aa;
 }
 
-body { background: var(--background); color: var(--foreground); font-family: ui-sans-serif, system-ui, sans-serif; }
+body {
+    min-height: 100vh;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+::selection { background: color-mix(in srgb, var(--primary) 22%, transparent); }
 button, a, input, select { outline-color: var(--primary); }
+input, select, textarea { accent-color: var(--primary); }

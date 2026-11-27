@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Notifications\BroadcastAlert;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +14,7 @@ class BroadcastActivityController extends Controller
     public function index(Request $request): Response
     {
         return Inertia::render('BroadcastActivity', [
-            'notifications' => $request->user()->notifications()->orderByDesc('created_at')
+            'notifications' => $request->user()->notifications()->where('type', BroadcastAlert::class)->orderByDesc('created_at')
                 ->paginate(20, ['id', 'data', 'read_at', 'created_at'], 'notifications')->withQueryString(),
             'activities' => DB::table('broadcast_activities')
                 ->join('broadcasts', 'broadcasts.id', '=', 'broadcast_activities.broadcast_id')
@@ -26,7 +27,7 @@ class BroadcastActivityController extends Controller
 
     public function read(Request $request, string $notification): RedirectResponse
     {
-        $request->user()->notifications()->whereKey($notification)->firstOrFail()->markAsRead();
+        $request->user()->notifications()->where('type', BroadcastAlert::class)->whereKey($notification)->firstOrFail()->markAsRead();
 
         return back();
     }

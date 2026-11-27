@@ -12,6 +12,7 @@ use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayPalWebhookController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TranslationController;
@@ -51,6 +52,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/workspaces', [WorkspaceController::class, 'store'])->name('workspaces.store');
     Route::get('/contacts', [ContactController::class, 'index'])->middleware('permission:'.Permissions::Contacts)->name('contacts.index');
     Route::get('/broadcasts', [BroadcastController::class, 'index'])->middleware('permission:'.Permissions::Broadcasts)->name('broadcasts.index');
+    Route::prefix('/notifications')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
+        Route::get('/', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::post('/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::post('/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
+    });
     Route::prefix('/inbox')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
         Route::get('/{conversation?}', [InboxController::class, 'index'])->whereNumber('conversation')->name('inbox.index');
         Route::patch('/{conversation}', [InboxController::class, 'update'])->whereNumber('conversation')->name('inbox.update');

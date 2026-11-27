@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Notifications\InboxAlert;
 use App\Support\InboxService;
 use App\Support\Permissions;
 use Illuminate\Http\RedirectResponse;
@@ -48,10 +49,17 @@ class InboxController extends Controller
         if (($data['assigned_to'] ?? null) !== null && ! User::findOrFail($data['assigned_to'])->hasPermission(Permissions::Inbox)) {
             throw ValidationException::withMessages(['assigned_to' => 'inbox.invalid_assignee']);
         }
-        abort_unless(DB::table('inbox_conversations')->where('id', $conversation)->exists(), 404);
-        DB::table('inbox_conversations')->where('id', $conversation)->update([
-            ...$data, 'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($data, $conversation): void {
+            $current = DB::table('inbox_conversations')->where('id', $conversation)->lockForUpdate()->first();
+            abort_unless($current, 404);
+            DB::table('inbox_conversations')->where('id', $conversation)->update([
+                ...$data, 'updated_at' => now(),
+            ]);
+            $assigneeId = $data['assigned_to'] ?? null;
+            if ($assigneeId !== null && (int) $current->assigned_to !== (int) $assigneeId) {
+                User::findOrFail($assigneeId)->notify(new InboxAlert($conversation, 'assigned'));
+            }
+        }, 3);
 
         return back();
     }
