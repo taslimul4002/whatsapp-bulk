@@ -122,4 +122,6 @@ test('database seeding adds both locales and preserves edited translations', fun
 
     $this->assertDatabaseHas('translations', ['locale' => 'en', 'key' => 'nav.dashboard', 'value' => 'Custom dashboard']);
     $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'nav.dashboard', 'value' => 'لوحة التحكم']);
+    $this->assertDatabaseHas('translations', ['locale' => 'en', 'key' => 'users.view_broadcast_activity', 'value' => 'View broadcast activity']);
+    $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'activity.broadcast_notifications', 'value' => 'إشعارات الحملات']);
 });

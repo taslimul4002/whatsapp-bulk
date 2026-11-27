@@ -100,6 +100,20 @@ test('flow management requires its permission and saves validated global flows',
         'active' => false,
         'nodes' => $nodes,
     ])->assertForbidden();
+    $this->post('/flows', [
+        'name' => 'Forbidden',
+        'trigger_type' => 'keyword',
+        'trigger_keyword' => 'HELP',
+        'active' => false,
+        'nodes' => $nodes,
+    ])->assertForbidden();
+    $this->patch("/flows/$flowId", ['active' => true])->assertForbidden();
+    $this->delete("/flows/$flowId")->assertForbidden();
+    $this->assertDatabaseHas('conversation_flows', [
+        'id' => $flowId,
+        'name' => 'Support',
+        'active' => false,
+    ]);
 });
 
 test('active shared triggers cannot be duplicated', function () {
@@ -139,6 +153,50 @@ test('active shared triggers cannot be duplicated', function () {
         'nodes' => $nodes,
     ])->assertSessionHasErrors('trigger_keyword');
     $this->assertDatabaseCount('conversation_flows', 2);
+});
+
+test('active keyword triggers cannot collide after runtime normalization', function () {
+    flowWhatsAppAccount();
+    $admin = User::factory()->create(['type' => 'admin']);
+    $nodes = [
+        ['id' => 'welcome', 'type' => 'message', 'message' => 'Welcome', 'next' => 'finish', 'options' => [], 'assigned_to' => null],
+        ['id' => 'finish', 'type' => 'end', 'message' => '', 'next' => null, 'options' => [], 'assigned_to' => null],
+    ];
+    saveTestFlow('keyword', $nodes, '  Help  ');
+
+    $this->actingAs($admin)->post('/flows', [
+        'name' => 'Duplicate help',
+        'trigger_type' => 'keyword',
+        'trigger_keyword' => 'HELP',
+        'active' => true,
+        'nodes' => $nodes,
+    ])->assertSessionHasErrors('trigger_keyword');
+
+    $this->assertDatabaseCount('conversation_flows', 1);
+});
+
+test('activating a flow cannot bypass normalized trigger uniqueness', function () {
+    flowWhatsAppAccount();
+    $admin = User::factory()->create(['type' => 'admin']);
+    $nodes = [
+        ['id' => 'welcome', 'type' => 'message', 'message' => 'Welcome', 'next' => 'finish', 'options' => [], 'assigned_to' => null],
+        ['id' => 'finish', 'type' => 'end', 'message' => '', 'next' => null, 'options' => [], 'assigned_to' => null],
+    ];
+    saveTestFlow('keyword', $nodes, '  Help  ');
+    $inactiveFlowId = DB::table('conversation_flows')->insertGetId([
+        'name' => 'Inactive duplicate',
+        'trigger_type' => 'keyword',
+        'trigger_keyword' => 'help',
+        'nodes' => json_encode($nodes, JSON_THROW_ON_ERROR),
+        'active' => false,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($admin)->patch("/flows/$inactiveFlowId", ['active' => true])
+        ->assertSessionHasErrors('active');
+
+    $this->assertDatabaseHas('conversation_flows', ['id' => $inactiveFlowId, 'active' => false]);
 });
 
 test('keyword choice replies branch to a human inbox handoff only once', function () {

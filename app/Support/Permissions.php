@@ -12,6 +12,8 @@ class Permissions
 
     public const Broadcasts = 'broadcasts.manage';
 
+    public const BroadcastActivity = 'broadcasts.activity.view';
+
     public const Inbox = 'inbox.manage';
 
     public const Pipelines = 'pipelines.manage';
@@ -20,5 +22,5 @@ class Permissions
 
     public const Settings = 'settings.view';
 
-    public const All = [self::Dashboard, self::Workspaces, self::Contacts, self::Broadcasts, self::Inbox, self::Pipelines, self::Flows, self::Settings];
+    public const All = [self::Dashboard, self::Workspaces, self::Contacts, self::Broadcasts, self::BroadcastActivity, self::Inbox, self::Pipelines, self::Flows, self::Settings];
 }

@@ -64,7 +64,7 @@ class SaveConversationFlowRequest extends FormRequest
                         ->where('trigger_type', $data['trigger_type'])
                         ->when($this->route('flow'), fn ($query, $id) => $query->where('id', '!=', $id))
                         ->when($data['trigger_type'] === 'keyword', fn ($query) => $query->whereRaw(
-                            'LOWER(trigger_keyword) = ?',
+                            'LOWER(TRIM(trigger_keyword)) = ?',
                             [mb_strtolower($data['trigger_keyword'])],
                         ))
                         ->exists();

@@ -70,7 +70,7 @@ class ConversationFlowController extends Controller
                 'active' => (bool) $data['active'],
                 'trigger_type' => $current->trigger_type,
                 'trigger_keyword' => $current->trigger_keyword,
-            ], $flow);
+            ], $flow, 'active');
             DB::table('conversation_flows')->where('id', $flow)->update([
                 'active' => $data['active'],
                 'updated_at' => now(),
@@ -123,7 +123,7 @@ class ConversationFlowController extends Controller
     /**
      * @param  array{active: bool, trigger_type: string, trigger_keyword: ?string}  $data
      */
-    private function ensureTriggerAvailable(array $data, ?int $flowId = null): void
+    private function ensureTriggerAvailable(array $data, ?int $flowId = null, ?string $conflictField = null): void
     {
         if (! $data['active']) {
             return;
@@ -138,12 +138,12 @@ class ConversationFlowController extends Controller
             ->where('trigger_type', $data['trigger_type'])
             ->when($flowId, fn ($query) => $query->where('id', '!=', $flowId))
             ->when($data['trigger_type'] === 'keyword', fn ($query) => $query->whereRaw(
-                'LOWER(trigger_keyword) = ?',
+                'LOWER(TRIM(trigger_keyword)) = ?',
                 [mb_strtolower($data['trigger_keyword'])],
             ))
             ->exists();
         if ($trigger) {
-            $field = $data['trigger_type'] === 'keyword' ? 'trigger_keyword' : 'trigger_type';
+            $field = $conflictField ?? ($data['trigger_type'] === 'keyword' ? 'trigger_keyword' : 'trigger_type');
             throw ValidationException::withMessages([$field => 'flows.trigger_in_use']);
         }
     }

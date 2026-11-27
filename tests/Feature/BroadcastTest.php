@@ -9,6 +9,7 @@ use App\Models\WhatsAppTemplate;
 use App\Models\Workspace;
 use App\Support\BillingService;
 use App\Support\BroadcastService;
+use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -123,7 +124,7 @@ test('broadcast overview handles a campaign with no recipients', function () {
         ->where('broadcasts.data.0.recipient_counts.pending', 1));
 });
 
-test('broadcast activity and notifications record transitions once and are administrator scoped', function () {
+test('broadcast activity requires permission and is workspace scoped', function () {
     [$admin, $workspace, $purchase, $data] = broadcastFixture();
     $secondAdmin = User::factory()->create(['type' => 'admin']);
     Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
@@ -146,6 +147,28 @@ test('broadcast activity and notifications record transitions once and are admin
     expect($admin->notifications()->whereKey($notification->id)->first()->read_at)->not->toBeNull();
     $user = User::factory()->create();
     $this->actingAs($user)->get('/activity')->assertForbidden();
+
+    $otherWorkspace = Workspace::factory()->create();
+    $otherBroadcast = (array) DB::table('broadcasts')->where('id', $recipient->broadcast_id)->first();
+    unset($otherBroadcast['id']);
+    $otherBroadcast['workspace_id'] = $otherWorkspace->id;
+    $otherBroadcast['request_id'] = (string) Str::uuid();
+    $otherBroadcast['name'] = 'Private campaign';
+    $otherBroadcastId = DB::table('broadcasts')->insertGetId($otherBroadcast);
+    DB::table('broadcast_activities')->insert([
+        'broadcast_id' => $otherBroadcastId,
+        'event' => 'created',
+        'created_at' => now(),
+    ]);
+    $user->permissions()->create(['permission' => Permissions::BroadcastActivity]);
+    $user->workspaces()->attach($workspace->id);
+    $this->actingAs($user)->get('/activity')->assertOk()->assertInertia(fn ($page) => $page
+        ->where('canViewBroadcasts', false)
+        ->has('activities.data', 2)
+        ->has('notifications.data', 0)
+        ->where('activities.data.0.broadcast_name', 'News')
+        ->where('activities.data.1.broadcast_name', 'News'));
+
     $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
     $this->assertDatabaseHas('broadcast_activities', ['recipient_id' => $recipient->id, 'from_status' => 'failed', 'to_status' => 'pending', 'actor_id' => $admin->id]);
     Queue::fake();
@@ -154,6 +177,43 @@ test('broadcast activity and notifications record transitions once and are admin
     app(BroadcastService::class)->transition($recipient->id, 2, 0, 'pending', 'sent');
     $this->artisan('broadcasts:dispatch')->assertSuccessful();
     expect($admin->notifications()->count())->toBe(3);
+});
+
+test('broadcast activity permission is available to assign in user management', function () {
+    $admin = User::factory()->create(['type' => 'admin']);
+    $this->actingAs($admin)->get('/users')->assertOk()->assertInertia(fn ($page) => $page
+        ->where('availablePermissions', Permissions::All));
+
+    $this->post('/users', [
+        'name' => 'Activity Viewer',
+        'email' => 'activity-viewer@example.com',
+        'password' => 'ValidPassword1!',
+        'password_confirmation' => 'ValidPassword1!',
+        'type' => 'user',
+        'permissions' => [Permissions::BroadcastActivity],
+        'workspaces' => [],
+    ])->assertSessionHasNoErrors();
+
+    $user = User::query()->where('email', 'activity-viewer@example.com')->firstOrFail();
+    $this->assertDatabaseHas('user_permissions', [
+        'user_id' => $user->id,
+        'permission' => Permissions::BroadcastActivity,
+    ]);
+});
+
+test('inbox notifications and broadcast activity use separate permissions', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user)->get('/notifications')->assertForbidden();
+    $this->get('/activity')->assertForbidden();
+
+    $user->permissions()->create(['permission' => Permissions::Inbox]);
+    $this->get('/notifications')->assertOk()->assertInertia(fn ($page) => $page->component('Notifications'));
+    $this->get('/activity')->assertForbidden();
+
+    $user->permissions()->delete();
+    $user->permissions()->create(['permission' => Permissions::BroadcastActivity]);
+    $this->get('/activity')->assertOk()->assertInertia(fn ($page) => $page->component('BroadcastActivity'));
+    $this->get('/notifications')->assertForbidden();
 });
 
 test('completion waits for all recipients including uncertain sends and records send transitions', function () {

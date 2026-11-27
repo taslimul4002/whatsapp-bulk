@@ -89,6 +89,7 @@ function EditUser({
                         : permission === 'workspaces.view' ? t('users.view_workspaces')
                         : permission === 'contacts.view' ? t('users.view_contacts')
                         : permission === 'broadcasts.manage' ? t('users.manage_broadcasts')
+                        : permission === 'broadcasts.activity.view' ? t('users.view_broadcast_activity')
                         : permission === 'inbox.manage' ? t('users.manage_inbox')
                         : permission === 'pipelines.manage' ? t('users.manage_pipelines')
                         : permission === 'flows.manage' ? t('users.manage_flows')

@@ -79,6 +79,10 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
         Route::post('/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     });
+    Route::middleware('permission:'.Permissions::BroadcastActivity)->group(function (): void {
+        Route::get('/activity', [BroadcastActivityController::class, 'index'])->name('activity.index');
+        Route::post('/activity/notifications/{notification}/read', [BroadcastActivityController::class, 'read'])->name('activity.notifications.read');
+    });
     Route::prefix('/inbox')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
         Route::get('/{conversation?}', [InboxController::class, 'index'])->whereNumber('conversation')->name('inbox.index');
         Route::patch('/{conversation}', [InboxController::class, 'update'])->whereNumber('conversation')->name('inbox.update');
@@ -130,8 +134,6 @@ Route::middleware('auth')->group(function (): void {
     });
 
     Route::middleware('admin')->group(function (): void {
-        Route::get('/activity', [BroadcastActivityController::class, 'index'])->name('activity.index');
-        Route::post('/activity/notifications/{notification}/read', [BroadcastActivityController::class, 'read'])->name('activity.notifications.read');
         Route::get('/settings/api-tokens', [ApiTokenController::class, 'index'])->name('api-tokens.index');
         Route::post('/settings/api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
         Route::delete('/settings/api-tokens/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');
