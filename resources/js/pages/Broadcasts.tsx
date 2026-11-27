@@ -1,4 +1,4 @@
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePoll } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import type { Workspace } from '@/types';
 type Classification = { id: number; name: string };
 type Component = { type: string; format?: string; text?: string };
 type Template = { id: number; name: string; language: string; components: Component[] };
-type Broadcast = { id: number; name: string; scheduled_at: string };
+type Broadcast = { id: number; name: string; template_name: string; template_language: string; scheduled_at: string; recipient_counts: Record<string, number>; recipient_total: number; delivery_rate: number | null; read_rate: number | null; overview_status: string };
 type EligibleContact = { id: number; groups: { id: number }[]; tags: { id: number }[] };
 type Props = { workspaces: Workspace[]; workspace: Workspace | null; groups: Classification[]; tags: Classification[]; templates: Template[]; broadcasts: { data: Broadcast[]; prev_page_url: string | null; next_page_url: string | null } | null; eligibleContacts: EligibleContact[] };
 
@@ -66,13 +66,31 @@ function Wizard({ workspace, groups, tags, templates, eligibleContacts }: { work
 
 export default function Broadcasts({ workspaces, workspace, groups, tags, templates, broadcasts, eligibleContacts }: Props) {
     const t = useTranslation();
+    usePoll(10000, { only: ['broadcasts'] });
+    const statuses = ['pending', 'sending', 'sent', 'delivered', 'read', 'failed', 'review'];
     return <AppLayout title={t('broadcasts.title')}>
         <h1 className="text-2xl font-semibold">{t('broadcasts.title')}</h1>
         <Field label={t('contacts.workspace')}><select className="h-10 rounded-lg border border-border bg-card px-3" value={workspace?.id ?? ''} onChange={event => router.visit(event.target.value ? `/workspaces/${event.target.value}/broadcasts` : '/broadcasts')}>
             <option value="">{t('contacts.select_workspace')}</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></Field>
         {workspace && <><Wizard key={workspace.id} workspace={workspace} groups={groups} tags={tags} templates={templates} eligibleContacts={eligibleContacts} /><Panel title={t('broadcasts.title')}>
-            {broadcasts?.data.map(item => <p key={item.id}><Link className="text-primary underline" href={`/workspaces/${workspace.id}/broadcasts/${item.id}`}>{item.name}</Link> — {item.scheduled_at}</p>)}
+            <p className="text-sm text-muted-foreground">{t('broadcasts.rates_help')}</p>
+            {broadcasts?.data.length === 0 && <p>{t('broadcasts.empty')}</p>}
+            <ul className="divide-y divide-border">{broadcasts?.data.map(item => <li key={item.id} className="flex flex-col gap-2 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link className="font-medium text-primary underline" href={`/workspaces/${workspace.id}/broadcasts/${item.id}`}>{item.name}</Link>
+                    <span className="rounded-full bg-muted px-3 py-1 text-sm">{t(`broadcasts.overview_${item.overview_status}`)}</span>
+                </div>
+                <p className="text-sm text-muted-foreground">{item.template_name} ({item.template_language}) · {t('broadcasts.scheduled_for')}: {item.scheduled_at}</p>
+                <div className="flex flex-wrap gap-x-6 gap-y-2">
+                    <span>{t('broadcasts.recipients')}: {item.recipient_total}</span>
+                    <span>{t('broadcasts.delivery_rate')}: {item.delivery_rate === null ? '—' : `${item.delivery_rate}%`}</span>
+                    <span>{t('broadcasts.read_rate')}: {item.read_rate === null ? '—' : `${item.read_rate}%`}</span>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                    {statuses.map(status => <span key={status}>{t(`broadcasts.status_${status}`)}: {item.recipient_counts[status] ?? 0}</span>)}
+                </div>
+            </li>)}</ul>
             <div className="flex gap-2">{broadcasts?.prev_page_url && <Link href={broadcasts.prev_page_url}>{t('billing.previous')}</Link>}{broadcasts?.next_page_url && <Link href={broadcasts.next_page_url}>{t('billing.next')}</Link>}</div>
         </Panel></>}
     </AppLayout>;

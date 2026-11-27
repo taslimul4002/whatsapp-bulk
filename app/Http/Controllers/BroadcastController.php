@@ -9,6 +9,7 @@ use App\Support\BroadcastActivity;
 use App\Support\BroadcastService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -21,19 +22,54 @@ class BroadcastController extends Controller
     public function index(Request $request, ?Workspace $workspace = null): Response
     {
         $workspaces = $request->user()->isAdmin() ? Workspace::query() : $request->user()->workspaces();
-        $account = WhatsAppAccount::find(1);
 
         return Inertia::render('Broadcasts', [
-            'workspaces' => $workspaces->orderBy('name')->get(['workspaces.id', 'workspaces.name']),
+            'workspaces' => fn () => $workspaces->orderBy('name')->get(['workspaces.id', 'workspaces.name']),
             'workspace' => $workspace?->only('id', 'name'),
-            'groups' => $workspace?->contactGroups()->orderBy('name')->get(['id', 'name']) ?? [],
-            'tags' => $workspace?->contactTags()->orderBy('name')->get(['id', 'name']) ?? [],
-            'eligibleContacts' => $workspace ? $workspace->contacts()->where('opted_in', true)
+            'groups' => fn () => $workspace?->contactGroups()->orderBy('name')->get(['id', 'name']) ?? [],
+            'tags' => fn () => $workspace?->contactTags()->orderBy('name')->get(['id', 'name']) ?? [],
+            'eligibleContacts' => fn () => $workspace ? $workspace->contacts()->where('opted_in', true)
                 ->with(['groups:id', 'tags:id'])->get(['id']) : [],
-            'templates' => $account ? WhatsAppTemplate::query()->where('business_account_id', $account->business_account_id)
-                ->where('status', 'APPROVED')->orderBy('name')->get(['id', 'name', 'language', 'components']) : [],
-            'broadcasts' => $workspace ? DB::table('broadcasts')->where('workspace_id', $workspace->id)->orderByDesc('id')->paginate(50)->withQueryString() : null,
+            'templates' => function () {
+                $account = WhatsAppAccount::find(1);
+
+                return $account ? WhatsAppTemplate::query()->where('business_account_id', $account->business_account_id)
+                    ->where('status', 'APPROVED')->orderBy('name')->get(['id', 'name', 'language', 'components']) : [];
+            },
+            'broadcasts' => fn () => $workspace ? $this->overview($workspace) : null,
         ]);
+    }
+
+    private function overview(Workspace $workspace): LengthAwarePaginator
+    {
+        $broadcasts = DB::table('broadcasts')->where('workspace_id', $workspace->id)
+            ->orderByDesc('id')->paginate(50)->withQueryString();
+        $counts = DB::table('broadcast_recipients')->whereIn('broadcast_id', $broadcasts->getCollection()->pluck('id'))
+            ->select('broadcast_id', 'status')->selectRaw('count(*) as total')->groupBy('broadcast_id', 'status')->get()
+            ->groupBy('broadcast_id');
+
+        return $broadcasts->through(function ($broadcast) use ($counts) {
+            $statuses = $counts->get($broadcast->id, collect())->pluck('total', 'status');
+            $total = (int) $statuses->sum();
+            $delivered = (int) $statuses->get('delivered', 0) + (int) $statuses->get('read', 0);
+            $read = (int) $statuses->get('read', 0);
+            $active = (int) $statuses->get('pending', 0) + (int) $statuses->get('sending', 0);
+
+            $broadcast->recipient_counts = (object) $statuses->map(fn ($count) => (int) $count)->all();
+            $broadcast->recipient_total = $total;
+            $broadcast->delivery_rate = $total ? round($delivered * 100 / $total, 1) : null;
+            $broadcast->read_rate = $total ? round($read * 100 / $total, 1) : null;
+            $broadcast->overview_status = match (true) {
+                $total === 0 => 'empty',
+                $active > 0 && (int) $statuses->get('sending', 0) === 0 && now()->lt($broadcast->scheduled_at) => 'scheduled',
+                $active > 0 => 'processing',
+                (int) $statuses->get('review', 0) > 0 => 'review',
+                $statuses->keys()->diff(['pending', 'sending', 'sent', 'delivered', 'read', 'failed', 'review'])->isNotEmpty() => 'unknown',
+                default => 'completed',
+            };
+
+            return $broadcast;
+        });
     }
 
     public function store(Request $request, Workspace $workspace, BroadcastService $service): RedirectResponse

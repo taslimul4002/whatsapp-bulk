@@ -49,6 +49,80 @@ test('broadcasts require permission and workspace membership', function () {
     $this->assertDatabaseCount('broadcasts', 0);
 });
 
+test('broadcast overview reports current recipient outcomes and refreshes without exposing other workspaces', function () {
+    $this->freezeTime();
+    [$admin, $workspace, $purchase, $data] = broadcastFixture(7);
+    Contact::factory()->count(7)->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    $data['scheduled_at'] = now()->addHour()->toIso8601String();
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $broadcast = DB::table('broadcasts')->first();
+    $recipients = DB::table('broadcast_recipients')->orderBy('id')->get();
+    $this->get("/workspaces/{$workspace->id}/broadcasts")->assertInertia(fn ($page) => $page
+        ->where('broadcasts.data.0.delivery_rate', 0)
+        ->where('broadcasts.data.0.read_rate', 0)
+        ->where('broadcasts.data.0.overview_status', 'scheduled'));
+    foreach (['pending', 'sending', 'sent', 'delivered', 'read', 'failed', 'review'] as $index => $status) {
+        DB::table('broadcast_recipients')->where('id', $recipients[$index]->id)->update(['status' => $status]);
+    }
+
+    $otherWorkspace = Workspace::factory()->create();
+    $other = (array) $broadcast;
+    unset($other['id']);
+    $other['workspace_id'] = $otherWorkspace->id;
+    $other['request_id'] = (string) Str::uuid();
+    DB::table('broadcasts')->insert($other);
+
+    $url = "/workspaces/{$workspace->id}/broadcasts";
+    $this->get($url)->assertOk()->assertInertia(fn ($page) => $page
+        ->has('broadcasts.data', 1)
+        ->where('broadcasts.data.0.recipient_total', 7)
+        ->where('broadcasts.data.0.recipient_counts.review', 1)
+        ->where('broadcasts.data.0.recipient_counts.read', 1)
+        ->where('broadcasts.data.0.delivery_rate', 28.6)
+        ->where('broadcasts.data.0.read_rate', 14.3)
+        ->where('broadcasts.data.0.overview_status', 'processing'));
+
+    DB::table('broadcast_recipients')->where('id', $recipients[1]->id)->update(['status' => 'sent']);
+    $this->get($url)->assertInertia(fn ($page) => $page->where('broadcasts.data.0.overview_status', 'scheduled'));
+    DB::table('broadcasts')->where('id', $broadcast->id)->update(['scheduled_at' => now()->subMinute()]);
+    DB::table('broadcast_recipients')->where('id', $recipients[2]->id)->update(['status' => 'read']);
+    $version = $this->get($url)->viewData('page')['version'];
+    $this->get($url, ['X-Inertia' => 'true', 'X-Inertia-Version' => $version, 'X-Inertia-Partial-Component' => 'Broadcasts', 'X-Inertia-Partial-Data' => 'broadcasts'])
+        ->assertOk()->assertJsonPath('props.broadcasts.data.0.overview_status', 'processing')
+        ->assertJsonPath('props.broadcasts.data.0.delivery_rate', 42.9)
+        ->assertJsonPath('props.broadcasts.data.0.read_rate', 28.6)
+        ->assertJsonMissingPath('props.eligibleContacts');
+    DB::table('broadcast_recipients')->where('id', $recipients[0]->id)->update(['status' => 'sent']);
+    $this->get($url)->assertInertia(fn ($page) => $page->where('broadcasts.data.0.overview_status', 'review'));
+    DB::table('broadcast_recipients')->where('id', $recipients[6]->id)->update(['status' => 'failed']);
+    $this->get($url)->assertInertia(fn ($page) => $page->where('broadcasts.data.0.overview_status', 'completed'));
+    DB::table('broadcast_recipients')->where('id', $recipients[6]->id)->update(['status' => 'unknown']);
+    $this->get($url)->assertInertia(fn ($page) => $page->where('broadcasts.data.0.overview_status', 'unknown'));
+});
+
+test('broadcast overview handles a campaign with no recipients', function () {
+    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $broadcast = (array) DB::table('broadcasts')->first();
+    unset($broadcast['id']);
+    for ($i = 0; $i < 50; $i++) {
+        $broadcast['request_id'] = (string) Str::uuid();
+        DB::table('broadcasts')->insert($broadcast);
+    }
+
+    $this->get("/workspaces/{$workspace->id}/broadcasts")->assertInertia(fn ($page) => $page
+        ->has('broadcasts.data', 50)
+        ->where('broadcasts.data.0.recipient_total', 0)
+        ->where('broadcasts.data.0.delivery_rate', null)
+        ->where('broadcasts.data.0.read_rate', null)
+        ->where('broadcasts.data.0.overview_status', 'empty'));
+    $this->get("/workspaces/{$workspace->id}/broadcasts?page=2")->assertInertia(fn ($page) => $page
+        ->has('broadcasts.data', 1)
+        ->where('broadcasts.data.0.recipient_total', 1)
+        ->where('broadcasts.data.0.recipient_counts.pending', 1));
+});
+
 test('broadcast activity and notifications record transitions once and are administrator scoped', function () {
     [$admin, $workspace, $purchase, $data] = broadcastFixture();
     $secondAdmin = User::factory()->create(['type' => 'admin']);
