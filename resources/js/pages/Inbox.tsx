@@ -1,5 +1,5 @@
 import { Link, router, useForm, usePoll } from '@inertiajs/react';
-import { useEffect, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Field, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
@@ -11,7 +11,8 @@ type Message = { id: number; direction: string; type: string; body: string | nul
 type Note = { id: number; body: string; author: string | null; created_at: string };
 type Filters = { search: string | null; status: string | null; assignee: string | null; unread: string | null };
 type ContactMatch = { id: number; workspace_id: number; workspace_name: string; name: string; email: string | null; company: string | null; tags: { id: number; name: string }[] };
-type Props = { conversations: Page<Conversation>; selected: Conversation | null; messages: Page<Message> | null; notes: Page<Note> | null; users: { id: number; name: string }[]; windowOpen: boolean; filters: Filters; contactMatches: ContactMatch[]; canViewContacts: boolean };
+type QuickReply = { id: number; title: string; body: string };
+type Props = { conversations: Page<Conversation>; selected: Conversation | null; messages: Page<Message> | null; notes: Page<Note> | null; users: { id: number; name: string }[]; windowOpen: boolean; filters: Filters; quickReplies: QuickReply[]; contactMatches: ContactMatch[]; canViewContacts: boolean };
 
 function isUnread(conversation: Conversation) {
     return conversation.last_incoming_message_id !== null && conversation.last_incoming_message_id > (conversation.last_read_message_id ?? 0);
@@ -25,10 +26,11 @@ function Navigation<T>({ page }: { page: Page<T> }) {
     </div>;
 }
 
-function Detail({ conversation, messages, notes, users, windowOpen }: { conversation: Conversation; messages: Page<Message>; notes: Page<Note>; users: Props['users']; windowOpen: boolean }) {
+function Detail({ conversation, messages, notes, users, windowOpen, quickReplies }: { conversation: Conversation; messages: Page<Message>; notes: Page<Note>; users: Props['users']; windowOpen: boolean; quickReplies: QuickReply[] }) {
     const t = useTranslation();
     const settings = useForm({ status: conversation.status, assigned_to: conversation.assigned_to === null ? '' : String(conversation.assigned_to) });
     const reply = useForm({ body: '', request_id: crypto.randomUUID() });
+    const [selectedQuickReply, setSelectedQuickReply] = useState('');
     const note = useForm({ body: '' });
     useEffect(() => {
         if (!settings.isDirty) {
@@ -39,7 +41,10 @@ function Detail({ conversation, messages, notes, users, windowOpen }: { conversa
     }, [conversation.status, conversation.assigned_to]);
     function send(event: FormEvent) {
         event.preventDefault();
-        reply.post(`/inbox/${conversation.id}/messages`, { preserveScroll: true, onSuccess: () => reply.setData({ body: '', request_id: crypto.randomUUID() }) });
+        reply.post(`/inbox/${conversation.id}/messages`, { preserveScroll: true, onSuccess: () => {
+            reply.setData({ body: '', request_id: crypto.randomUUID() });
+            setSelectedQuickReply('');
+        } });
     }
     return <div className="flex min-w-0 flex-col gap-4">
         <Panel title={`${conversation.customer_name || conversation.customer_phone} (${conversation.customer_phone})`}>
@@ -68,6 +73,18 @@ function Detail({ conversation, messages, notes, users, windowOpen }: { conversa
             </div>
             <Navigation page={messages} />
             <form className="flex flex-col gap-2" onSubmit={send}>
+                {quickReplies.length > 0 && <Field label={t('inbox.quick_reply')}>
+                    <select className="h-10 rounded-lg border border-border bg-card px-3" value={selectedQuickReply} onChange={event => {
+                        setSelectedQuickReply(event.target.value);
+                        const quickReply = quickReplies.find(item => String(item.id) === event.target.value);
+                        if (quickReply) {
+                            reply.setData('body', quickReply.body);
+                        }
+                    }}>
+                        <option value="">{t('inbox.select_quick_reply')}</option>
+                        {quickReplies.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+                    </select>
+                </Field>}
                 <Field label={t('inbox.reply')} error={reply.errors.body && t(reply.errors.body)}><textarea className="min-h-24 rounded-lg border border-border bg-card p-3" value={reply.data.body} onChange={event => reply.setData('body', event.target.value)} maxLength={4096} required disabled={!windowOpen} /></Field>
                 <Button disabled={!windowOpen || reply.processing}>{t('inbox.send')}</Button>
             </form>
@@ -84,7 +101,7 @@ function Detail({ conversation, messages, notes, users, windowOpen }: { conversa
     </div>;
 }
 
-export default function Inbox({ conversations, selected, messages, notes, users, windowOpen, filters, contactMatches, canViewContacts }: Props) {
+export default function Inbox({ conversations, selected, messages, notes, users, windowOpen, filters, quickReplies, contactMatches, canViewContacts }: Props) {
     const t = useTranslation();
     const filter = useForm({ search: filters.search ?? '', status: filters.status ?? '', assignee: filters.assignee ?? '', unread: filters.unread ?? '' });
     const params = new URLSearchParams();
@@ -109,7 +126,7 @@ export default function Inbox({ conversations, selected, messages, notes, users,
                 </Link>)}
                 <Navigation page={conversations} />
             </Panel>
-            {selected && messages && notes ? <div className="flex min-w-0 flex-col gap-4"><Detail key={selected.id} conversation={selected} messages={messages} notes={notes} users={users} windowOpen={windowOpen} />
+            {selected && messages && notes ? <div className="flex min-w-0 flex-col gap-4"><Detail key={selected.id} conversation={selected} messages={messages} notes={notes} users={users} windowOpen={windowOpen} quickReplies={quickReplies} />
                 {canViewContacts && <Panel title={t('inbox.matching_contacts')}>
                     <p className="text-sm text-muted-foreground">{t('inbox.matching_contacts_help')}</p>
                     {contactMatches.length === 0 && <p>{t('inbox.no_matching_contacts')}</p>}

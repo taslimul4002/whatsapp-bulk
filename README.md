@@ -81,6 +81,12 @@ Users with `inbox.manage` receive in-app notifications when a conversation is as
 
 Free-form replies are allowed only within 24 hours of the latest customer message and do not use workspace credits. Outside that window, an approved template is required, but template sending is not available in the inbox. Replies share the broadcast sending limit. A send marked sending or needing review may have reached Meta; verify its outcome before sending again. Records from a previous WhatsApp account remain visible but cannot be replied to using a different configured account.
 
+## Conversational flows
+
+After migrating and seeding translations, grant `flows.manage` only to users authorized to configure replies for the shared WhatsApp number and inbox. Flows can start on an inbound message or an exact keyword; an exact keyword match takes precedence over the general inbound trigger. Build text-message steps, customer-choice branches (customers reply with an option number or its exact text), and human handoffs to the open inbox, optionally assigning an inbox user. The page shows execution counts by running, waiting, handed-off, completed, failed, review, and suppressed status.
+
+Automated messages are plain-text service replies, sent only within 24 hours of the triggering inbound message and subject to the shared inbox send limit. Current opt-outs, including STOP messages, suppress replies and stop waiting flows. Template replies are not available in flows. This module supports inbound and keyword triggers only; scheduled/new-contact triggers and tag or external-webhook actions are not included.
+
 ## Templates
 
 After migrating and seeding translations, administrators can manage shared templates for the configured business account on the Templates page. Create and preview local drafts, then submit them to Meta for review. The editor supports marketing and utility templates with a text or image/video/document header, body, optional footer, and quick-reply, static URL, or phone buttons. Media headers require an example upload handle obtained from Meta's resumable upload API; the application does not upload media. Numbered body variables require examples in order, and a text header supports a single `{{1}}` example. Meta applies additional template rules and may reject a submission.

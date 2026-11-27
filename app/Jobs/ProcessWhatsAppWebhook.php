@@ -6,6 +6,7 @@ use App\Models\WhatsAppEvent;
 use App\Models\WhatsAppTemplate;
 use App\Support\BroadcastService;
 use App\Support\ContactOptOutService;
+use App\Support\ConversationFlowService;
 use App\Support\InboxService;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -79,6 +80,7 @@ class ProcessWhatsAppWebhook implements ShouldBeEncrypted, ShouldQueue
                         } else {
                             app(ContactOptOutService::class)->applyIncoming($item);
                             app(InboxService::class)->recordIncoming($event);
+                            app(ConversationFlowService::class)->processIncoming($event);
                         }
                     }
                 }

@@ -79,25 +79,51 @@ class InboxService
 
     public function send(int $conversationId, int $userId, string $requestId, string $body): void
     {
-        $claim = DB::transaction(function () use ($conversationId, $userId, $requestId, $body): ?array {
+        $this->sendMessage($conversationId, $userId, $requestId, $body, false);
+    }
+
+    public function sendAutomation(int $conversationId, string $requestId, string $body): string
+    {
+        return $this->sendMessage($conversationId, null, $requestId, $body, true);
+    }
+
+    private function sendMessage(int $conversationId, ?int $userId, string $requestId, string $body, bool $automation): string
+    {
+        $claim = DB::transaction(function () use ($conversationId, $userId, $requestId, $body, $automation): array {
             $conversation = DB::table('inbox_conversations')->where('id', $conversationId)->lockForUpdate()->first();
             abort_unless($conversation, 404);
             $existing = DB::table('inbox_messages')->where('request_id', $requestId)->first();
             if ($existing) {
-                if ((int) $existing->conversation_id !== $conversationId || (int) $existing->user_id !== $userId || $existing->body !== $body) {
+                $existingUserId = $existing->user_id === null ? null : (int) $existing->user_id;
+                if ((int) $existing->conversation_id !== $conversationId || $existingUserId !== $userId || $existing->body !== $body) {
                     throw ValidationException::withMessages(['body' => 'inbox.request_conflict']);
                 }
 
-                return null;
+                return ['status' => $existing->status];
             }
             $account = WhatsAppAccount::query()->whereKey(1)->lockForUpdate()->first();
             if (! $account || $account->business_account_id !== $conversation->business_account_id || $account->phone_number_id !== $conversation->phone_number_id) {
+                if ($automation) {
+                    return ['status' => 'blocked:account_changed'];
+                }
                 throw ValidationException::withMessages(['body' => 'inbox.account_changed']);
             }
             if (! $conversation->last_customer_at || now()->gte(Carbon::parse($conversation->last_customer_at)->addHours(24))) {
+                if ($automation) {
+                    return ['status' => 'blocked:window_closed'];
+                }
                 throw ValidationException::withMessages(['body' => 'inbox.window_closed']);
             }
+            if ($automation) {
+                $optOut = DB::table('contact_opt_outs')->where('phone', '+'.$conversation->customer_phone)->lockForUpdate()->first();
+                if ($optOut && $optOut->opted_in_at === null) {
+                    return ['status' => 'blocked:opted_out'];
+                }
+            }
             if (DB::table('broadcast_send_attempts')->where('phone_number_id', $account->phone_number_id)->where('created_at', '>', now()->subMinute())->count() >= 60) {
+                if ($automation) {
+                    return ['status' => 'blocked:rate_limited'];
+                }
                 throw ValidationException::withMessages(['body' => 'inbox.rate_limited']);
             }
             DB::table('broadcast_send_attempts')->insert(['phone_number_id' => $account->phone_number_id, 'created_at' => now()]);
@@ -108,10 +134,10 @@ class InboxService
             ]);
             DB::table('inbox_conversations')->where('id', $conversationId)->update(['updated_at' => now()]);
 
-            return ['id' => $id, 'account' => $account, 'phone' => $conversation->customer_phone];
+            return ['id' => $id, 'account' => $account, 'phone' => $conversation->customer_phone, 'status' => 'sending'];
         }, 3);
-        if (! $claim) {
-            return;
+        if ($claim['status'] !== 'sending' || ! isset($claim['id'])) {
+            return $claim['status'];
         }
         $account = $claim['account'];
         try {
@@ -124,17 +150,23 @@ class InboxService
             Log::warning('Inbox send outcome is unknown.', ['inbox_message_id' => $claim['id']]);
             DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'review', 'updated_at' => now()]);
 
-            return;
+            return 'review';
         }
         $providerId = $response->json('messages.0.id');
         if ($response->successful() && is_string($providerId) && $providerId !== '' && strlen($providerId) <= 255) {
             DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'sent', 'provider_id' => $providerId, 'updated_at' => now()]);
             $this->reconcile($account->business_account_id, $account->phone_number_id, $providerId);
+
+            return (string) DB::table('inbox_messages')->where('id', $claim['id'])->value('status');
         } elseif ($response->status() >= 400 && $response->status() < 500 && $response->status() !== 408) {
             DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'failed', 'updated_at' => now()]);
+
+            return 'failed';
         } else {
             Log::warning('Inbox send outcome is unknown.', ['inbox_message_id' => $claim['id'], 'http_status' => $response->status()]);
             DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'review', 'updated_at' => now()]);
+
+            return 'review';
         }
     }
 

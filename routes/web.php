@@ -9,14 +9,17 @@ use App\Http\Controllers\ContactClassificationController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\ContactProfileController;
 use App\Http\Controllers\ContactTransferController;
+use App\Http\Controllers\ConversationFlowController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InboxController;
+use App\Http\Controllers\InboxPreferenceController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayPalWebhookController;
 use App\Http\Controllers\PipelineController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\QuickReplyController;
 use App\Http\Controllers\TranslationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WhatsAppSettingsController;
@@ -47,6 +50,14 @@ Route::middleware('auth')->group(function (): void {
     Route::put('/profile/password', [ProfileController::class, 'password'])->name('profile.password');
     Route::get('/settings', fn () => Inertia::render('Settings'))->middleware('permission:'.Permissions::Settings)->name('settings');
     Route::get('/settings/currency', [CurrencyController::class, 'index'])->middleware('permission:'.Permissions::Settings)->name('settings.currency');
+    Route::middleware('permission:'.Permissions::Inbox)->group(function (): void {
+        Route::get('/settings/inbox', [InboxPreferenceController::class, 'edit'])->name('settings.inbox');
+        Route::put('/settings/inbox', [InboxPreferenceController::class, 'update'])->name('settings.inbox.update');
+        Route::get('/settings/quick-replies', [QuickReplyController::class, 'index'])->name('settings.quick-replies');
+        Route::post('/settings/quick-replies', [QuickReplyController::class, 'store'])->name('settings.quick-replies.store');
+        Route::put('/settings/quick-replies/{quickReply}', [QuickReplyController::class, 'update'])->whereNumber('quickReply')->name('settings.quick-replies.update');
+        Route::delete('/settings/quick-replies/{quickReply}', [QuickReplyController::class, 'destroy'])->whereNumber('quickReply')->name('settings.quick-replies.destroy');
+    });
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
     Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
@@ -55,6 +66,14 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/contacts', [ContactController::class, 'index'])->middleware('permission:'.Permissions::Contacts)->name('contacts.index');
     Route::get('/pipelines', [PipelineController::class, 'index'])->middleware('permission:'.Permissions::Pipelines)->name('pipelines.index');
     Route::get('/broadcasts', [BroadcastController::class, 'index'])->middleware('permission:'.Permissions::Broadcasts)->name('broadcasts.index');
+    Route::middleware('permission:'.Permissions::Flows)->group(function (): void {
+        Route::get('/flows', [ConversationFlowController::class, 'index'])->name('flows.index');
+        Route::post('/flows', [ConversationFlowController::class, 'store'])->name('flows.store');
+        Route::get('/flows/{flow}', [ConversationFlowController::class, 'show'])->whereNumber('flow')->name('flows.show');
+        Route::put('/flows/{flow}', [ConversationFlowController::class, 'update'])->whereNumber('flow')->name('flows.update');
+        Route::patch('/flows/{flow}', [ConversationFlowController::class, 'toggle'])->whereNumber('flow')->name('flows.toggle');
+        Route::delete('/flows/{flow}', [ConversationFlowController::class, 'destroy'])->whereNumber('flow')->name('flows.destroy');
+    });
     Route::prefix('/notifications')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
         Route::get('/', [NotificationController::class, 'index'])->name('notifications.index');
         Route::post('/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');

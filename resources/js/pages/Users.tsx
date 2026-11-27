@@ -91,6 +91,7 @@ function EditUser({
                         : permission === 'broadcasts.manage' ? t('users.manage_broadcasts')
                         : permission === 'inbox.manage' ? t('users.manage_inbox')
                         : permission === 'pipelines.manage' ? t('users.manage_pipelines')
+                        : permission === 'flows.manage' ? t('users.manage_flows')
                         : permission === 'settings.view' ? t('users.view_settings')
                         : permission}
                 </label>

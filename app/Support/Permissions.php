@@ -16,7 +16,9 @@ class Permissions
 
     public const Pipelines = 'pipelines.manage';
 
+    public const Flows = 'flows.manage';
+
     public const Settings = 'settings.view';
 
-    public const All = [self::Dashboard, self::Workspaces, self::Contacts, self::Broadcasts, self::Inbox, self::Pipelines, self::Settings];
+    public const All = [self::Dashboard, self::Workspaces, self::Contacts, self::Broadcasts, self::Inbox, self::Pipelines, self::Flows, self::Settings];
 }

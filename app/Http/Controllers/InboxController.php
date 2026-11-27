@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Contact;
+use App\Models\QuickReply;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppEvent;
@@ -26,12 +27,18 @@ class InboxController extends Controller
 {
     public function index(Request $request, ?int $conversation = null): Response
     {
-        $filters = $request->validate([
+        $preference = $request->user()->inboxPreference;
+        $filters = array_merge([
+            'search' => '',
+            'status' => in_array($preference?->default_status, ['open', 'closed'], true) ? $preference->default_status : '',
+            'assignee' => in_array($preference?->default_assignee, ['mine', 'unassigned'], true) ? $preference->default_assignee : '',
+            'unread' => $preference?->unread_only ? '1' : '',
+        ], $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::in(['open', 'closed'])],
             'assignee' => ['nullable', 'string', Rule::in(['mine', 'unassigned'])],
             'unread' => ['nullable', Rule::in(['1'])],
-        ]);
+        ]));
         $selected = $conversation !== null ? DB::table('inbox_conversations')->where('id', $conversation)->first() : null;
         abort_if($conversation !== null && ! $selected, 404);
         $users = User::query()->where(fn ($query) => $query->where('type', 'admin')
@@ -80,7 +87,8 @@ class InboxController extends Controller
                 ->where('conversation_id', $conversation)->orderByDesc('inbox_notes.id')
                 ->paginate(50, ['inbox_notes.id', 'inbox_notes.body', 'inbox_notes.created_at', 'users.name as author'], 'notes')->withQueryString() : null,
             'users' => $users,
-            'filters' => array_merge(['search' => '', 'status' => '', 'assignee' => '', 'unread' => ''], $filters),
+            'filters' => $filters,
+            'quickReplies' => QuickReply::query()->orderBy('title')->orderBy('id')->get(['id', 'title', 'body']),
             'contactMatches' => $contacts,
             'canViewContacts' => $request->user()->hasPermission(Permissions::Contacts),
         ]);
