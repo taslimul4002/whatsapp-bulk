@@ -41,6 +41,12 @@ The header's light/dark switch stores the preference in the browser on the curre
 
 The currency selection is a display preference, not an exchange rate or a conversion. The formatting helper accepts an amount already denominated in the specified currency; it must never be used to relabel an unconverted amount. Future financial records should store the original amount in integer minor units (or exact decimal), its ISO currency code, and, when conversion is introduced, the exact rate, direction, source and effective time used for each transaction. Never recompute historical transactions using a current rate.
 
+## Sales pipelines
+
+After migrating and seeding translations, grant `pipelines.manage` and workspace membership to users who manage deals. Create multiple pipelines per workspace, add ordered stages with open, won or lost outcomes, and create, edit, move or delete deals on the board. Deals store their original value and currency; analytics group current deal counts and values by outcome and currency without conversion. Moving or deleting deals is required before deleting a stage; deleting a pipeline removes its stages and deals.
+
+Users with `contacts.view` can link deals to contacts in the same workspace. Removing a contact leaves its deals intact. Users who also have `inbox.manage` can follow links to shared conversations matching the contact's phone number; a match does not establish ownership. Users without contacts permission cannot view or change a deal's contact, and users without inbox permission cannot see conversation links.
+
 Administrators can see broadcast totals and recipient status counts by workspace on the dashboard and export recipient IDs and current statuses as CSV. Counts reflect the latest recipient status, not historical status events. Users with dashboard permission who are not administrators do not see these administrator-wide reports.
 
 ## Broadcast activity and developer API

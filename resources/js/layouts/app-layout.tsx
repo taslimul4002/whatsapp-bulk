@@ -1,5 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Activity, Bell, Building2, ContactRound, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, Building2, Columns3, ContactRound, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
@@ -35,6 +35,7 @@ export default function AppLayout({ title, children }: { title: string; children
         { label: t('inbox.title'), href: '/inbox', icon: MessageCircle, visible: can('inbox.manage') },
         { label: t('notifications.title'), href: '/notifications', icon: Bell, visible: can('inbox.manage') },
         { label: t('nav.contacts'), href: '/contacts', icon: ContactRound, visible: can('contacts.view') },
+        { label: t('pipelines.title'), href: '/pipelines', icon: Columns3, visible: can('pipelines.manage') },
         { label: t('broadcasts.title'), href: '/broadcasts', icon: Megaphone, visible: can('broadcasts.manage') },
     ];
     const managementLinks = [
@@ -53,6 +54,7 @@ export default function AppLayout({ title, children }: { title: string; children
         return currentUrl === href
             || (href === '/settings' && currentUrl.startsWith('/settings/'))
             || (href === '/contacts' && currentUrl.includes('/contacts'))
+            || (href === '/pipelines' && currentUrl.includes('/pipelines'))
             || (href === '/broadcasts' && currentUrl.includes('/broadcasts'))
             || (href === '/inbox' && currentUrl.startsWith('/inbox'));
     }

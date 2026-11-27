@@ -14,7 +14,9 @@ class Permissions
 
     public const Inbox = 'inbox.manage';
 
+    public const Pipelines = 'pipelines.manage';
+
     public const Settings = 'settings.view';
 
-    public const All = [self::Dashboard, self::Workspaces, self::Contacts, self::Broadcasts, self::Inbox, self::Settings];
+    public const All = [self::Dashboard, self::Workspaces, self::Contacts, self::Broadcasts, self::Inbox, self::Pipelines, self::Settings];
 }

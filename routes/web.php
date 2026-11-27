@@ -15,6 +15,7 @@ use App\Http\Controllers\InboxController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayPalWebhookController;
+use App\Http\Controllers\PipelineController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TranslationController;
 use App\Http\Controllers\UserController;
@@ -52,6 +53,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->middleware('permission:'.Permissions::Workspaces)->name('workspaces.index');
     Route::post('/workspaces', [WorkspaceController::class, 'store'])->name('workspaces.store');
     Route::get('/contacts', [ContactController::class, 'index'])->middleware('permission:'.Permissions::Contacts)->name('contacts.index');
+    Route::get('/pipelines', [PipelineController::class, 'index'])->middleware('permission:'.Permissions::Pipelines)->name('pipelines.index');
     Route::get('/broadcasts', [BroadcastController::class, 'index'])->middleware('permission:'.Permissions::Broadcasts)->name('broadcasts.index');
     Route::prefix('/notifications')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
         Route::get('/', [NotificationController::class, 'index'])->name('notifications.index');
@@ -92,6 +94,20 @@ Route::middleware('auth')->group(function (): void {
         Route::delete('/classifications/{kind}/{classification}', [ContactClassificationController::class, 'destroy'])->name('contacts.classifications.destroy');
         Route::put('/{contact}', [ContactController::class, 'update'])->whereNumber('contact')->name('contacts.update');
         Route::delete('/{contact}', [ContactController::class, 'destroy'])->whereNumber('contact')->name('contacts.destroy');
+    });
+
+    Route::prefix('/workspaces/{workspace}/pipelines')->middleware(['permission:'.Permissions::Pipelines, EnsureWorkspaceAccess::class])->group(function (): void {
+        Route::get('/', [PipelineController::class, 'show'])->name('pipelines.workspace');
+        Route::post('/', [PipelineController::class, 'store'])->name('pipelines.store');
+        Route::put('/{pipeline}', [PipelineController::class, 'update'])->whereNumber('pipeline')->name('pipelines.update');
+        Route::delete('/{pipeline}', [PipelineController::class, 'destroy'])->whereNumber('pipeline')->name('pipelines.destroy');
+        Route::post('/{pipeline}/stages', [PipelineController::class, 'storeStage'])->whereNumber('pipeline')->name('pipelines.stages.store');
+        Route::put('/{pipeline}/stages/{stage}', [PipelineController::class, 'updateStage'])->whereNumber(['pipeline', 'stage'])->name('pipelines.stages.update');
+        Route::delete('/{pipeline}/stages/{stage}', [PipelineController::class, 'destroyStage'])->whereNumber(['pipeline', 'stage'])->name('pipelines.stages.destroy');
+        Route::post('/{pipeline}/deals', [PipelineController::class, 'storeDeal'])->whereNumber('pipeline')->name('pipelines.deals.store');
+        Route::put('/{pipeline}/deals/{deal}', [PipelineController::class, 'updateDeal'])->whereNumber(['pipeline', 'deal'])->name('pipelines.deals.update');
+        Route::patch('/{pipeline}/deals/{deal}/stage', [PipelineController::class, 'moveDeal'])->whereNumber(['pipeline', 'deal'])->name('pipelines.deals.move');
+        Route::delete('/{pipeline}/deals/{deal}', [PipelineController::class, 'destroyDeal'])->whereNumber(['pipeline', 'deal'])->name('pipelines.deals.destroy');
     });
 
     Route::middleware('admin')->group(function (): void {
