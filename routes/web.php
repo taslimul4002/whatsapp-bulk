@@ -61,6 +61,8 @@ Route::middleware('auth')->group(function (): void {
     Route::prefix('/inbox')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
         Route::get('/{conversation?}', [InboxController::class, 'index'])->whereNumber('conversation')->name('inbox.index');
         Route::patch('/{conversation}', [InboxController::class, 'update'])->whereNumber('conversation')->name('inbox.update');
+        Route::post('/{conversation}/read', [InboxController::class, 'markRead'])->whereNumber('conversation')->name('inbox.read');
+        Route::get('/{conversation}/media/{message}', [InboxController::class, 'media'])->whereNumber(['conversation', 'message'])->name('inbox.media');
         Route::post('/{conversation}/notes', [InboxController::class, 'note'])->whereNumber('conversation')->name('inbox.notes');
         Route::post('/{conversation}/messages', [InboxController::class, 'send'])->whereNumber('conversation')->name('inbox.send');
     });

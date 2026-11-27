@@ -1,8 +1,11 @@
 <?php
 
 use App\Jobs\ProcessWhatsAppWebhook;
+use App\Models\Contact;
+use App\Models\ContactTag;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
+use App\Models\Workspace;
 use App\Notifications\InboxAlert;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -41,6 +44,135 @@ test('inbox access requires its own permission', function () {
     $this->actingAs($user)->get('/inbox')->assertForbidden();
     $user->permissions()->create(['permission' => 'inbox.manage']);
     $this->get('/inbox')->assertOk();
+});
+
+test('shared unread indicators preserve new messages when an old read request arrives', function () {
+    inboxAccount();
+    incomingInboxMessage('first', now()->subMinute()->timestamp);
+    $conversation = DB::table('inbox_conversations')->first();
+    $first = $conversation->last_incoming_message_id;
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    $this->actingAs($user)->get('/inbox?unread=1')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 1));
+    incomingInboxMessage('second', now()->timestamp);
+    $second = DB::table('inbox_conversations')->value('last_incoming_message_id');
+    $this->post("/inbox/{$conversation->id}/read", ['message_id' => $first])->assertSessionHasNoErrors();
+    $this->get('/inbox?unread=1')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 1));
+    $this->post("/inbox/{$conversation->id}/read", ['message_id' => $second])->assertSessionHasNoErrors();
+    $this->get('/inbox?unread=1')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 0));
+    $this->post("/inbox/{$conversation->id}/read", ['message_id' => $first])->assertSessionHasNoErrors();
+    expect(DB::table('inbox_conversations')->value('last_read_message_id'))->toBe($second);
+    $this->post("/inbox/{$conversation->id}/read", ['message_id' => 99999])->assertNotFound();
+    $user->permissions()->delete();
+    $this->post("/inbox/{$conversation->id}/read", ['message_id' => $second])->assertForbidden();
+});
+
+test('conversation filters search and scope assignments and unread state', function () {
+    inboxAccount();
+    incomingInboxMessage('one', now()->timestamp);
+    $first = DB::table('inbox_conversations')->first();
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    DB::table('inbox_conversations')->where('id', $first->id)->update(['assigned_to' => $user->id]);
+    $this->actingAs($user)->get('/inbox?search=Customer&status=open&assignee=mine&unread=1')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 1));
+    $this->get('/inbox?search=%25')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 0));
+    $this->get('/inbox?search=0')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 0));
+    $this->get('/inbox?assignee=unassigned')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 0));
+    $this->get('/inbox?status=unknown')->assertSessionHasErrors('status');
+});
+
+test('contact matches require contacts permission and accessible workspace', function () {
+    inboxAccount();
+    incomingInboxMessage('one', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $own = Workspace::factory()->create();
+    $other = Workspace::factory()->create();
+    $contact = Contact::factory()->create(['workspace_id' => $own->id, 'phone' => '+123456789', 'name' => 'Visible']);
+    Contact::factory()->create(['workspace_id' => $other->id, 'phone' => '+123456789', 'name' => 'Secret']);
+    $tag = ContactTag::factory()->create(['workspace_id' => $own->id, 'name' => 'VIP']);
+    $contact->tags()->attach($tag);
+    $user = User::factory()->create();
+    $user->workspaces()->attach($own);
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    $this->actingAs($user)->get("/inbox/$id")->assertInertia(fn (Assert $page) => $page->where('canViewContacts', false)->has('contactMatches', 0));
+    $user->permissions()->create(['permission' => 'contacts.view']);
+    $this->get("/inbox/$id")->assertInertia(fn (Assert $page) => $page->where('canViewContacts', true)
+        ->has('contactMatches', 1)->where('contactMatches.0.name', 'Visible')->where('contactMatches.0.tags.0.name', 'VIP'));
+});
+
+test('incoming media is fetched through the authenticated inbox without exposing the token', function () {
+    inboxAccount();
+    (new ProcessWhatsAppWebhook([
+        'entry' => [['id' => '123', 'changes' => [[
+            'field' => 'messages', 'value' => [
+                'metadata' => ['phone_number_id' => '456'],
+                'messages' => [['id' => 'image-one', 'from' => '123456789', 'timestamp' => (string) now()->timestamp,
+                    'type' => 'image', 'image' => ['id' => '12345']]],
+            ],
+        ]]]],
+    ], '123', '456'))->handle();
+    $conversation = DB::table('inbox_conversations')->value('id');
+    $message = DB::table('inbox_messages')->value('id');
+    $url = "/inbox/$conversation/media/$message";
+    $user = User::factory()->create();
+    $this->actingAs($user)->get($url)->assertForbidden();
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/*' => Http::response(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 4, 'mime_type' => 'image/png']),
+        'lookaside.fbsbx.com/*' => Http::response('data'),
+    ]);
+    $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect($response->streamedContent())->toBe('data');
+    $this->get("/inbox/$conversation/media/999")->assertNotFound();
+    Http::assertSentCount(2);
+});
+
+test('media download rejects untrusted provider URLs before sending credentials', function () {
+    inboxAccount();
+    (new ProcessWhatsAppWebhook([
+        'entry' => [['id' => '123', 'changes' => [[
+            'field' => 'messages', 'value' => [
+                'metadata' => ['phone_number_id' => '456'],
+                'messages' => [['id' => 'media-one', 'from' => '123456789', 'timestamp' => (string) now()->timestamp,
+                    'type' => 'document', 'document' => ['id' => '12345']]],
+            ],
+        ]]]],
+    ], '123', '456'))->handle();
+    $conversation = DB::table('inbox_conversations')->value('id');
+    $message = DB::table('inbox_messages')->value('id');
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/*' => Http::response(['url' => 'https://example.com/steal', 'file_size' => 4, 'mime_type' => 'text/html'])]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->get("/inbox/$conversation/media/$message")->assertStatus(502);
+    Http::assertSentCount(1);
+});
+
+test('media download rejects truncated data and never renders documents inline', function () {
+    inboxAccount();
+    (new ProcessWhatsAppWebhook([
+        'entry' => [['id' => '123', 'changes' => [[
+            'field' => 'messages', 'value' => [
+                'metadata' => ['phone_number_id' => '456'],
+                'messages' => [['id' => 'doc-one', 'from' => '123456789', 'timestamp' => (string) now()->timestamp,
+                    'type' => 'document', 'document' => ['id' => '12345']]],
+            ],
+        ]]]],
+    ], '123', '456'))->handle();
+    $conversation = DB::table('inbox_conversations')->value('id');
+    $message = DB::table('inbox_messages')->value('id');
+    $url = "/inbox/$conversation/media/$message";
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/*' => Http::sequence()
+            ->push(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 5, 'mime_type' => 'text/html'])
+            ->push(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 4, 'mime_type' => 'text/html']),
+        'lookaside.fbsbx.com/*' => Http::sequence()->push('data')->push('data'),
+    ]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->get($url)->assertStatus(502);
+    $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/octet-stream');
+    expect($response->headers->get('Content-Disposition'))->toStartWith('attachment');
+    expect($response->streamedContent())->toBe('data');
 });
 
 test('incoming events create shared conversations idempotently and reopen only on newer messages', function () {

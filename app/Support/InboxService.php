@@ -37,7 +37,9 @@ class InboxService
                 break;
             }
         }
-        $body = $type === 'text' && is_string($item['text']['body'] ?? null) ? $item['text']['body'] : null;
+        $body = $type === 'text' && is_string($item['text']['body'] ?? null)
+            ? $item['text']['body']
+            : (is_string($item[$type]['caption'] ?? null) ? mb_substr($item[$type]['caption'], 0, 4096) : null);
         $occurredAt = Carbon::createFromTimestampUTC((int) $timestamp);
         DB::transaction(function () use ($event, $phone, $name, $body, $type, $occurredAt): void {
             $identity = [
@@ -52,10 +54,13 @@ class InboxService
             if (DB::table('inbox_messages')->where('conversation_id', $conversation->id)->where('provider_id', $event->message_id)->exists()) {
                 return;
             }
-            DB::table('inbox_messages')->insert([
+            $messageId = DB::table('inbox_messages')->insertGetId([
                 'conversation_id' => $conversation->id, 'direction' => 'in', 'type' => $type, 'body' => $body,
                 'provider_id' => $event->message_id, 'status' => 'received', 'occurred_at' => $occurredAt,
                 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('inbox_conversations')->where('id', $conversation->id)->update([
+                'last_incoming_message_id' => $messageId,
             ]);
             if ($conversation->assigned_to) {
                 $assignee = User::find($conversation->assigned_to);

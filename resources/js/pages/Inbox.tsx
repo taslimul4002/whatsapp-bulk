@@ -1,4 +1,4 @@
-import { Link, useForm, usePoll } from '@inertiajs/react';
+import { Link, router, useForm, usePoll } from '@inertiajs/react';
 import { useEffect, type FormEvent } from 'react';
 import { Field, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
@@ -6,10 +6,16 @@ import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
 
 type Page<T> = { data: T[]; prev_page_url: string | null; next_page_url: string | null };
-type Conversation = { id: number; customer_phone: string; customer_name: string | null; status: string; assigned_to: number | null; last_customer_at: string | null };
+type Conversation = { id: number; customer_phone: string; customer_name: string | null; status: string; assigned_to: number | null; last_customer_at: string | null; last_incoming_message_id: number | null; last_read_message_id: number | null };
 type Message = { id: number; direction: string; type: string; body: string | null; status: string; occurred_at: string };
 type Note = { id: number; body: string; author: string | null; created_at: string };
-type Props = { conversations: Page<Conversation>; selected: Conversation | null; messages: Page<Message> | null; notes: Page<Note> | null; users: { id: number; name: string }[]; windowOpen: boolean };
+type Filters = { search: string | null; status: string | null; assignee: string | null; unread: string | null };
+type ContactMatch = { id: number; workspace_id: number; workspace_name: string; name: string; email: string | null; company: string | null; tags: { id: number; name: string }[] };
+type Props = { conversations: Page<Conversation>; selected: Conversation | null; messages: Page<Message> | null; notes: Page<Note> | null; users: { id: number; name: string }[]; windowOpen: boolean; filters: Filters; contactMatches: ContactMatch[]; canViewContacts: boolean };
+
+function isUnread(conversation: Conversation) {
+    return conversation.last_incoming_message_id !== null && conversation.last_incoming_message_id > (conversation.last_read_message_id ?? 0);
+}
 
 function Navigation<T>({ page }: { page: Page<T> }) {
     const t = useTranslation();
@@ -37,6 +43,7 @@ function Detail({ conversation, messages, notes, users, windowOpen }: { conversa
     }
     return <div className="flex min-w-0 flex-col gap-4">
         <Panel title={`${conversation.customer_name || conversation.customer_phone} (${conversation.customer_phone})`}>
+            {isUnread(conversation) && <div><Button variant="outline" type="button" onClick={() => router.post(`/inbox/${conversation.id}/read`, { message_id: conversation.last_incoming_message_id }, { preserveScroll: true })}>{t('inbox.mark_read_shared')}</Button></div>}
             <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); settings.patch(`/inbox/${conversation.id}`, { preserveScroll: true }); }}>
                 <Field label={t('inbox.status')} error={settings.errors.status}><select className="h-10 rounded-lg border border-border bg-card px-3" value={settings.data.status} onChange={event => settings.setData('status', event.target.value)}>
                     <option value="open">{t('inbox.open')}</option><option value="closed">{t('inbox.closed')}</option>
@@ -49,7 +56,13 @@ function Detail({ conversation, messages, notes, users, windowOpen }: { conversa
             <p className="text-sm text-muted-foreground">{windowOpen ? t('inbox.window_open') : t('inbox.window_closed')}</p>
             <div className="flex flex-col gap-3">
                 {[...messages.data].reverse().map(message => <div key={message.id} className={`rounded-lg p-3 ${message.direction === 'out' ? 'bg-primary/10' : 'bg-muted'}`}>
-                    <p className="whitespace-pre-wrap break-words">{message.body ?? `${t('inbox.unsupported')} (${message.type})`}</p>
+                    {message.direction === 'in' && ['image', 'sticker', 'audio', 'video', 'document'].includes(message.type) ? <div className="flex flex-col items-start gap-2">
+                        {['image', 'sticker'].includes(message.type) && <img className="max-h-80 max-w-full rounded-lg" loading="lazy" src={`/inbox/${conversation.id}/media/${message.id}`} alt={t('inbox.media')} />}
+                        {message.type === 'audio' && <audio controls preload="none" src={`/inbox/${conversation.id}/media/${message.id}`}>{t('inbox.media')}</audio>}
+                        {message.type === 'video' && <video className="max-h-80 max-w-full" controls preload="none" src={`/inbox/${conversation.id}/media/${message.id}`} />}
+                        <a className="text-sm underline" href={`/inbox/${conversation.id}/media/${message.id}`} target="_blank" rel="noreferrer">{t('inbox.open_media')}</a>
+                        {message.body && <p className="whitespace-pre-wrap break-words">{message.body}</p>}
+                    </div> : <p className="whitespace-pre-wrap break-words">{message.body ?? `${t('inbox.unsupported')} (${message.type})`}</p>}
                     <p className="text-xs text-muted-foreground">{new Date(message.occurred_at).toLocaleString()} · {t(`inbox.message_${message.status}`)}</p>
                 </div>)}
             </div>
@@ -71,21 +84,42 @@ function Detail({ conversation, messages, notes, users, windowOpen }: { conversa
     </div>;
 }
 
-export default function Inbox({ conversations, selected, messages, notes, users, windowOpen }: Props) {
+export default function Inbox({ conversations, selected, messages, notes, users, windowOpen, filters, contactMatches, canViewContacts }: Props) {
     const t = useTranslation();
-    usePoll(10000, { only: ['conversations', 'selected', 'messages', 'notes', 'users', 'windowOpen'] });
+    const filter = useForm({ search: filters.search ?? '', status: filters.status ?? '', assignee: filters.assignee ?? '', unread: filters.unread ?? '' });
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); });
+    const query = params.toString();
+    usePoll(10000, { only: ['conversations', 'selected', 'messages', 'notes', 'users', 'windowOpen', 'contactMatches', 'canViewContacts'] });
     return <AppLayout title={t('inbox.title')}>
         <h1 className="text-2xl font-semibold">{t('inbox.title')}</h1>
         <p className="text-sm text-muted-foreground">{t('inbox.shared_help')}</p>
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(14rem,1fr)_2fr]">
             <Panel title={t('inbox.conversations')}>
+                <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); filter.get(selected ? `/inbox/${selected.id}` : '/inbox'); }}>
+                    <Field label={t('inbox.search')} error={filter.errors.search}><input className="h-10 rounded-lg border border-border bg-background px-3" maxLength={100} value={filter.data.search} onChange={event => filter.setData('search', event.target.value)} /></Field>
+                    <Field label={t('inbox.status')} error={filter.errors.status}><select className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.status} onChange={event => filter.setData('status', event.target.value)}><option value="">{t('inbox.all_statuses')}</option><option value="open">{t('inbox.open')}</option><option value="closed">{t('inbox.closed')}</option></select></Field>
+                    <Field label={t('inbox.assignee')} error={filter.errors.assignee}><select className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.assignee} onChange={event => filter.setData('assignee', event.target.value)}><option value="">{t('inbox.all_assignees')}</option><option value="mine">{t('inbox.assigned_to_me')}</option><option value="unassigned">{t('inbox.unassigned')}</option></select></Field>
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filter.data.unread === '1'} onChange={event => filter.setData('unread', event.target.checked ? '1' : '')} />{t('inbox.unread_only')}</label>
+                    <Button disabled={filter.processing}>{t('inbox.apply_filters')}</Button>
+                </form>
                 {conversations.data.length === 0 && <p>{t('inbox.empty')}</p>}
-                {conversations.data.map(item => <Link key={item.id} href={`/inbox/${item.id}`} className={`rounded-lg p-2 hover:bg-muted ${selected?.id === item.id ? 'bg-muted' : ''}`}>
-                    <span className="block font-medium">{item.customer_name || item.customer_phone}</span><span className="text-xs text-muted-foreground">{item.customer_phone} · {t(`inbox.${item.status}`)}</span>
+                {conversations.data.map(item => <Link key={item.id} href={`/inbox/${item.id}${query ? `?${query}` : ''}`} className={`rounded-lg p-2 hover:bg-muted ${selected?.id === item.id ? 'bg-muted' : ''}`}>
+                    <span className="block font-medium">{item.customer_name || item.customer_phone} {isUnread(item) && <span className="text-xs text-primary">{t('inbox.unread')}</span>}</span><span className="text-xs text-muted-foreground">{item.customer_phone} · {t(`inbox.${item.status}`)}</span>
                 </Link>)}
                 <Navigation page={conversations} />
             </Panel>
-            {selected && messages && notes ? <Detail key={selected.id} conversation={selected} messages={messages} notes={notes} users={users} windowOpen={windowOpen} /> : <p>{t('inbox.select')}</p>}
+            {selected && messages && notes ? <div className="flex min-w-0 flex-col gap-4"><Detail key={selected.id} conversation={selected} messages={messages} notes={notes} users={users} windowOpen={windowOpen} />
+                {canViewContacts && <Panel title={t('inbox.matching_contacts')}>
+                    <p className="text-sm text-muted-foreground">{t('inbox.matching_contacts_help')}</p>
+                    {contactMatches.length === 0 && <p>{t('inbox.no_matching_contacts')}</p>}
+                    {contactMatches.map(contact => <div key={contact.id} className="rounded-lg bg-muted p-3 text-sm">
+                        <Link className="font-medium underline" href={`/workspaces/${contact.workspace_id}/contacts/${contact.id}/profile`}>{contact.name}</Link>
+                        <p>{contact.workspace_name}</p>{contact.company && <p>{contact.company}</p>}{contact.email && <p>{contact.email}</p>}
+                        <p>{contact.tags.map(tag => tag.name).join(', ')}</p>
+                    </div>)}
+                </Panel>}
+            </div> : <p>{t('inbox.select')}</p>}
         </div>
     </AppLayout>;
 }
