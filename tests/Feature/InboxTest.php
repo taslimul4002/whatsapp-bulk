@@ -237,6 +237,34 @@ test('connection failures are recorded as uncertain and not resent', function ()
     $this->assertDatabaseHas('inbox_messages', ['request_id' => $payload['request_id'], 'status' => 'review']);
 });
 
+test('meta rejections and failed delivery statuses record a readable reason', function () {
+    inboxAccount();
+    incomingInboxMessage('one', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    Http::fake(['graph.facebook.com/*' => Http::sequence()
+        ->push(['error' => ['message' => '(#131030) Recipient phone number not in allowed list', 'code' => 131030]], 400)
+        ->push(['messages' => [['id' => 'late']]])]);
+    $payload = ['body' => 'Reply', 'request_id' => (string) Str::uuid()];
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/messages", $payload);
+    $this->assertDatabaseHas('inbox_messages', [
+        'request_id' => $payload['request_id'], 'status' => 'failed',
+        'failure_reason' => '#131030 (#131030) Recipient phone number not in allowed list',
+    ]);
+    $this->get("/inbox/$id")->assertInertia(fn (Assert $page) => $page->where('messages.data.0.failure_reason', fn ($reason) => str_contains($reason, '131030')));
+
+    $this->post("/inbox/$id/messages", ['body' => 'Again', 'request_id' => (string) Str::uuid()]);
+    (new ProcessWhatsAppWebhook([
+        'entry' => [['id' => '123', 'changes' => [[
+            'field' => 'messages', 'value' => [
+                'metadata' => ['phone_number_id' => '456'],
+                'statuses' => [['id' => 'late', 'status' => 'failed', 'timestamp' => (string) now()->timestamp, 'recipient_id' => '123456789',
+                    'errors' => [['code' => 131047, 'title' => 'Re-engagement message']]]],
+            ],
+        ]]]],
+    ], '123', '456'))->handle();
+    $this->assertDatabaseHas('inbox_messages', ['provider_id' => 'late', 'status' => 'failed', 'failure_reason' => '#131047 Re-engagement message']);
+});
+
 test('recorded incoming events can be backfilled repeatedly', function () {
     inboxAccount();
     incomingInboxMessage('one', now()->timestamp);

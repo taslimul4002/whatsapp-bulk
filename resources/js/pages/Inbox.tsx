@@ -7,7 +7,7 @@ import AppLayout from '@/layouts/app-layout';
 
 type Page<T> = { data: T[]; prev_page_url: string | null; next_page_url: string | null };
 type Conversation = { id: number; customer_phone: string; customer_name: string | null; status: string; assigned_to: number | null; last_customer_at: string | null; last_incoming_message_id: number | null; last_read_message_id: number | null };
-type Message = { id: number; direction: string; type: string; body: string | null; status: string; occurred_at: string };
+type Message = { id: number; direction: string; type: string; body: string | null; status: string; failure_reason: string | null; occurred_at: string };
 type Note = { id: number; body: string; author: string | null; created_at: string };
 type Filters = { search: string | null; status: string | null; assignee: string | null; unread: string | null };
 type ContactMatch = { id: number; workspace_id: number; workspace_name: string; name: string; email: string | null; company: string | null; tags: { id: number; name: string }[] };
@@ -69,6 +69,7 @@ function Detail({ conversation, messages, notes, users, windowOpen, quickReplies
                         {message.body && <p className="whitespace-pre-wrap break-words">{message.body}</p>}
                     </div> : <p className="whitespace-pre-wrap break-words">{message.body ?? `${t('inbox.unsupported')} (${message.type})`}</p>}
                     <p className="text-xs text-muted-foreground">{new Date(message.occurred_at).toLocaleString()} · {t(`inbox.message_${message.status}`)}</p>
+                    {message.failure_reason && <p className="break-words text-xs text-destructive">{message.failure_reason}</p>}
                 </div>)}
             </div>
             <Navigation page={messages} />

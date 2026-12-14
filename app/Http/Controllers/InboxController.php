@@ -82,7 +82,7 @@ class InboxController extends Controller
             'windowOpen' => $selected && $selected->last_customer_at && now()->lt(Carbon::parse($selected->last_customer_at)->addHours(24)),
             'messages' => $selected ? DB::table('inbox_messages')->where('conversation_id', $conversation)
                 ->orderByDesc('occurred_at')->orderByDesc('id')
-                ->paginate(100, ['id', 'direction', 'type', 'body', 'status', 'occurred_at'], 'messages')->withQueryString() : null,
+                ->paginate(100, ['id', 'direction', 'type', 'body', 'status', 'failure_reason', 'occurred_at'], 'messages')->withQueryString() : null,
             'notes' => $selected ? DB::table('inbox_notes')->leftJoin('users', 'users.id', '=', 'inbox_notes.user_id')
                 ->where('conversation_id', $conversation)->orderByDesc('inbox_notes.id')
                 ->paginate(50, ['inbox_notes.id', 'inbox_notes.body', 'inbox_notes.created_at', 'users.name as author'], 'notes')->withQueryString() : null,

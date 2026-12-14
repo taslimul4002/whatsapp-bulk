@@ -159,7 +159,11 @@ class InboxService
 
             return (string) DB::table('inbox_messages')->where('id', $claim['id'])->value('status');
         } elseif ($response->status() >= 400 && $response->status() < 500 && $response->status() !== 408) {
-            DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'failed', 'updated_at' => now()]);
+            $reason = $this->failureReason($response->json('error'));
+            Log::warning('Inbox send was rejected by Meta.', ['inbox_message_id' => $claim['id'], 'http_status' => $response->status(), 'reason' => $reason]);
+            DB::table('inbox_messages')->where('id', $claim['id'])->update([
+                'status' => 'failed', 'failure_reason' => $reason ?? 'HTTP '.$response->status(), 'updated_at' => now(),
+            ]);
 
             return 'failed';
         } else {
@@ -180,12 +184,31 @@ class InboxService
             if (! $message) {
                 return;
             }
-            $statuses = WhatsAppEvent::query()->where('business_account_id', $businessAccountId)->where('phone_number_id', $phoneNumberId)
-                ->where('type', 'status')->where('message_id', $providerId)->pluck('status')->all();
+            $events = WhatsAppEvent::query()->where('business_account_id', $businessAccountId)->where('phone_number_id', $phoneNumberId)
+                ->where('type', 'status')->where('message_id', $providerId)->get(['status', 'payload']);
+            $statuses = $events->pluck('status')->all();
             $status = in_array('read', $statuses, true) ? 'read'
                 : (in_array('delivered', $statuses, true) ? 'delivered'
                     : (in_array('failed', $statuses, true) ? 'failed' : 'sent'));
-            DB::table('inbox_messages')->where('id', $message->id)->update(['status' => $status, 'updated_at' => now()]);
+            $update = ['status' => $status, 'updated_at' => now()];
+            if ($status === 'failed') {
+                $failed = $events->firstWhere('status', 'failed');
+                $update['failure_reason'] = $this->failureReason($failed?->payload['errors'][0] ?? null);
+            }
+            DB::table('inbox_messages')->where('id', $message->id)->update($update);
         }, 3);
+    }
+
+    private function failureReason(mixed $error): ?string
+    {
+        if (! is_array($error)) {
+            return null;
+        }
+        $code = is_scalar($error['code'] ?? null) ? (string) $error['code'] : null;
+        $text = collect([$error['message'] ?? null, $error['title'] ?? null, $error['error_data']['details'] ?? null])
+            ->first(fn ($value) => is_string($value) && $value !== '');
+        $reason = trim(($code !== null ? "#{$code} " : '').($text ?? ''));
+
+        return $reason === '' ? null : mb_substr($reason, 0, 500);
     }
 }
