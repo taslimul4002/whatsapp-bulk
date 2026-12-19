@@ -3,7 +3,6 @@
 namespace Database\Factories;
 
 use App\Models\ContactTag;
-use App\Models\Workspace;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -19,7 +18,6 @@ class ContactTagFactory extends Factory
     public function definition(): array
     {
         return [
-            'workspace_id' => Workspace::factory(),
             'name' => fake()->unique()->word(),
         ];
     }

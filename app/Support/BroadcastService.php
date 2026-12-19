@@ -2,22 +2,21 @@
 
 namespace App\Support;
 
+use App\Models\Contact;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
-use App\Models\Workspace;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class BroadcastService
 {
-    public function create(Workspace $workspace, int $userId, array $data): int
+    public function create(int $userId, array $data): int
     {
-        return DB::transaction(function () use ($workspace, $userId, $data): int {
-            DB::table('workspaces')->where('id', $workspace->id)->lockForUpdate()->first();
+        return DB::transaction(function () use ($userId, $data): int {
             $existing = DB::table('broadcasts')->where('request_id', $data['request_id'])->first();
             if ($existing) {
-                if ((int) $existing->workspace_id !== (int) $workspace->id || (int) $existing->created_by !== $userId) {
+                if ((int) $existing->created_by !== $userId) {
                     throw ValidationException::withMessages(['request_id' => 'This request has already been used.']);
                 }
 
@@ -35,7 +34,7 @@ class BroadcastService
                 throw ValidationException::withMessages(['mapping' => 'Map every template variable.']);
             }
 
-            $contacts = $workspace->contacts()->where('opted_in', true)
+            $contacts = Contact::query()->where('opted_in', true)
                 ->when($data['audience'] === 'groups', fn ($query) => $query->whereHas('groups', fn ($query) => $query->whereIn('contact_groups.id', $data['classification_ids'])))
                 ->when($data['audience'] === 'tags', fn ($query) => $query->whereHas('tags', fn ($query) => $query->whereIn('contact_tags.id', $data['classification_ids'])))
                 ->orderBy('id')->get();
@@ -43,13 +42,13 @@ class BroadcastService
                 throw ValidationException::withMessages(['audience' => 'No opted-in contacts match this audience.']);
             }
 
-            $balances = $this->availableBalances($workspace->id);
+            $balances = $this->availableBalances();
             if (array_sum(array_column($balances, 'balance')) < $contacts->count()) {
                 throw ValidationException::withMessages(['audience' => 'Insufficient available credits.']);
             }
 
             $id = DB::table('broadcasts')->insertGetId([
-                'workspace_id' => $workspace->id, 'created_by' => $userId, 'request_id' => $data['request_id'],
+                'created_by' => $userId, 'request_id' => $data['request_id'],
                 'name' => $data['name'], 'business_account_id' => $account->business_account_id,
                 'phone_number_id' => $account->phone_number_id, 'template_name' => $template->name,
                 'template_language' => $template->language, 'scheduled_at' => isset($data['scheduled_at']) ? Carbon::parse($data['scheduled_at'])->utc() : now(),
@@ -77,7 +76,7 @@ class BroadcastService
                     'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
                 ]);
                 DB::table('credit_ledger')->insert([
-                    'workspace_id' => $workspace->id, 'purchase_id' => $source['purchase_id'], 'type' => $source['grant_id'] === null ? 'broadcast_reserve' : 'broadcast_grant_reserve',
+                    'purchase_id' => $source['purchase_id'], 'type' => $source['grant_id'] === null ? 'broadcast_reserve' : 'broadcast_grant_reserve',
                     'idempotency_key' => 'broadcast:'.$recipientId.':1:reserve', 'credits' => $source['grant_id'] === null ? -1 : 0, 'created_at' => now(),
                 ]);
             }
@@ -129,20 +128,19 @@ class BroadcastService
             $purchase = DB::table('billing_purchases')->where('id', $recipient->purchase_id)->lockForUpdate()->first();
             DB::table('broadcast_recipients')->where('id', $recipientId)->update(['status' => 'failed', 'error' => $error, 'updated_at' => now()]);
             app(BroadcastActivity::class)->changed($recipient, 'failed', $actorId);
-            $workspaceId = DB::table('broadcasts')->where('id', $recipient->broadcast_id)->value('workspace_id');
             DB::table('credit_ledger')->insertOrIgnore([
-                'workspace_id' => $workspaceId, 'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_refund',
+                'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_refund',
                 'idempotency_key' => 'broadcast:'.$recipientId.':'.$recipient->cycle.':refund', 'credits' => $recipient->credit_grant_id === null ? 1 : 0, 'created_at' => now(),
             ]);
             if ($recipient->credit_grant_id !== null && $purchase->status === 'paid') {
                 DB::table('broadcast_credit_grants')->where('id', $recipient->credit_grant_id)->increment('balance');
                 DB::table('credit_ledger')->insert([
-                    'workspace_id' => $workspaceId, 'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_grant_refund',
+                    'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_grant_refund',
                     'idempotency_key' => 'broadcast:'.$recipientId.':'.$recipient->cycle.':grant_refund', 'credits' => 0, 'created_at' => now(),
                 ]);
             } elseif ($recipient->credit_grant_id === null && ($purchase->status !== 'paid' || ($purchase->expires_at && now()->gte($purchase->expires_at)))) {
                 DB::table('credit_ledger')->insertOrIgnore([
-                    'workspace_id' => $workspaceId, 'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_void',
+                    'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_void',
                     'idempotency_key' => 'broadcast:'.$recipientId.':'.$recipient->cycle.':void', 'credits' => -1, 'created_at' => now(),
                 ]);
                 if ($purchase->status === 'paid') {
@@ -151,7 +149,7 @@ class BroadcastService
                         'source_cycle' => $recipient->cycle, 'balance' => 1, 'created_at' => now(), 'updated_at' => now(),
                     ]);
                     DB::table('credit_ledger')->insert([
-                        'workspace_id' => $workspaceId, 'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_grant_create',
+                        'purchase_id' => $recipient->purchase_id, 'type' => 'broadcast_grant_create',
                         'idempotency_key' => 'broadcast:'.$recipientId.':'.$recipient->cycle.':grant_create', 'credits' => 0, 'created_at' => now(),
                     ]);
                 }
@@ -160,22 +158,22 @@ class BroadcastService
         }, 3);
     }
 
-    public function retry(Workspace $workspace, int $recipientId, ?int $actorId = null): void
+    public function retry(int $recipientId, ?int $actorId = null): void
     {
-        DB::transaction(function () use ($workspace, $recipientId, $actorId): void {
+        DB::transaction(function () use ($recipientId, $actorId): void {
             $recipient = DB::table('broadcast_recipients')->where('id', $recipientId)->lockForUpdate()->first();
-            abort_unless($recipient && DB::table('broadcasts')->where('id', $recipient->broadcast_id)->where('workspace_id', $workspace->id)->exists(), 404);
+            abort_unless($recipient && DB::table('broadcasts')->where('id', $recipient->broadcast_id)->exists(), 404);
             if ($recipient->status !== 'failed') {
                 throw ValidationException::withMessages(['retry' => 'Only confirmed failures can be retried.']);
             }
-            $balances = $this->availableBalances($workspace->id);
+            $balances = $this->availableBalances();
             if (array_sum(array_column($balances, 'balance')) < 1) {
                 throw ValidationException::withMessages(['retry' => 'There are no available credits.']);
             }
             $source = $this->takeCredit($balances);
             $cycle = $recipient->cycle + 1;
             DB::table('credit_ledger')->insert([
-                'workspace_id' => $workspace->id, 'purchase_id' => $source['purchase_id'], 'type' => $source['grant_id'] === null ? 'broadcast_reserve' : 'broadcast_grant_reserve',
+                'purchase_id' => $source['purchase_id'], 'type' => $source['grant_id'] === null ? 'broadcast_reserve' : 'broadcast_grant_reserve',
                 'idempotency_key' => 'broadcast:'.$recipientId.':'.$cycle.':reserve', 'credits' => $source['grant_id'] === null ? -1 : 0, 'created_at' => now(),
             ]);
             DB::table('broadcast_recipients')->where('id', $recipientId)->update([
@@ -222,9 +220,9 @@ class BroadcastService
     }
 
     /** @return list<array{purchase_id: int, grant_id: ?int, balance: int}> */
-    private function availableBalances(int $workspaceId): array
+    private function availableBalances(): array
     {
-        $purchases = DB::table('billing_purchases')->where('workspace_id', $workspaceId)
+        $purchases = DB::table('billing_purchases')
             ->whereIn('status', ['paid', 'refund_pending', 'review', 'refunded'])->orderBy('id')->lockForUpdate()->get();
         $balances = [];
         foreach ($purchases as $purchase) {
@@ -269,7 +267,7 @@ class BroadcastService
                 ->join('broadcasts', 'broadcasts.id', '=', 'broadcast_recipients.broadcast_id')
                 ->where('broadcasts.phone_number_id', $phoneNumberId)
                 ->where('broadcast_recipients.message_id', $messageId)
-                ->select('broadcast_recipients.*', 'broadcasts.workspace_id')->lockForUpdate()->first();
+                ->select('broadcast_recipients.*')->lockForUpdate()->first();
             if (! $recipient) {
                 return;
             }
@@ -280,12 +278,12 @@ class BroadcastService
                     DB::table('billing_purchases')->where('id', $recipient->purchase_id)->lockForUpdate()->first();
                     $prefix = 'broadcast:'.$recipient->id.':'.$recipient->cycle;
                     DB::table('credit_ledger')->insertOrIgnore([
-                        'workspace_id' => $recipient->workspace_id, 'purchase_id' => $recipient->purchase_id,
+                        'purchase_id' => $recipient->purchase_id,
                         'type' => 'broadcast_refund_reversal', 'idempotency_key' => $prefix.':refund_reversal', 'credits' => $recipient->credit_grant_id === null ? -1 : 0, 'created_at' => now(),
                     ]);
                     if (DB::table('credit_ledger')->where('idempotency_key', $prefix.':void')->lockForUpdate()->first()) {
                         DB::table('credit_ledger')->insertOrIgnore([
-                            'workspace_id' => $recipient->workspace_id, 'purchase_id' => $recipient->purchase_id,
+                            'purchase_id' => $recipient->purchase_id,
                             'type' => 'broadcast_void_reversal', 'idempotency_key' => $prefix.':void_reversal', 'credits' => 1, 'created_at' => now(),
                         ]);
                     }
@@ -295,7 +293,7 @@ class BroadcastService
                     if ($returnedGrantId !== null) {
                         DB::table('broadcast_credit_grants')->where('id', $returnedGrantId)->decrement('balance');
                         DB::table('credit_ledger')->insert([
-                            'workspace_id' => $recipient->workspace_id, 'purchase_id' => $recipient->purchase_id,
+                            'purchase_id' => $recipient->purchase_id,
                             'type' => 'broadcast_grant_reversal', 'idempotency_key' => $prefix.':grant_reversal', 'credits' => 0, 'created_at' => now(),
                         ]);
                     }

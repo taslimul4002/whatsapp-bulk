@@ -37,7 +37,7 @@ class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
             }
             $account = WhatsAppAccount::query()->whereKey(1)->lockForUpdate()->first();
             $purchase = DB::table('billing_purchases')->where('id', $recipient->purchase_id)->lockForUpdate()->first();
-            $contact = DB::table('contacts')->where('id', $recipient->contact_id)->where('workspace_id', $broadcast->workspace_id)->lockForUpdate()->first();
+            $contact = DB::table('contacts')->where('id', $recipient->contact_id)->lockForUpdate()->first();
             $optOut = DB::table('contact_opt_outs')->where('phone', $recipient->phone)->lockForUpdate()->first();
             $templateApproved = DB::table('whats_app_templates')->where('business_account_id', $broadcast->business_account_id)
                 ->where('name', $broadcast->template_name)->where('language', $broadcast->template_language)->where('status', 'APPROVED')->lockForUpdate()->first();

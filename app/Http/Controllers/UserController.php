@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\SaveUserRequest;
 use App\Models\User;
-use App\Models\Workspace;
 use App\Support\Permissions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -18,8 +17,7 @@ class UserController extends Controller
         abort_unless(request()->user()->isAdmin(), 403);
 
         return Inertia::render('Users', [
-            'users' => User::query()->with(['permissions:id,user_id,permission', 'workspaces:id,name'])->orderBy('name')->orderBy('id')->get(['id', 'name', 'email', 'type']),
-            'workspaces' => Workspace::query()->orderBy('name')->get(['id', 'name']),
+            'users' => User::query()->with('permissions:id,user_id,permission')->orderBy('name')->orderBy('id')->get(['id', 'name', 'email', 'type']),
             'availablePermissions' => Permissions::All,
         ]);
     }
@@ -66,7 +64,6 @@ class UserController extends Controller
 
     private function syncAccess(User $user, array $data): void
     {
-        $user->workspaces()->sync($data['workspaces']);
         $user->permissions()->delete();
         $user->permissions()->createMany(array_map(fn (string $permission) => ['permission' => $permission], $data['permissions']));
     }

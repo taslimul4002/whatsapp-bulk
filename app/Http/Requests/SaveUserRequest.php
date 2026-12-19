@@ -32,8 +32,6 @@ class SaveUserRequest extends FormRequest
             'type' => ['required', Rule::in(['admin', 'user'])],
             'permissions' => ['present', 'array'],
             'permissions.*' => ['distinct', Rule::in(Permissions::All)],
-            'workspaces' => ['present', 'array'],
-            'workspaces.*' => ['integer', 'distinct', Rule::exists('workspaces', 'id')],
         ];
     }
 }

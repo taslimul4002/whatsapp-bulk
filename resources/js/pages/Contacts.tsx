@@ -4,21 +4,18 @@ import { Field, Input, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
-import type { Workspace } from '@/types';
-
 type Classification = { id: number; name: string };
 type Contact = { id: number; name: string; phone: string; email: string | null; company: string | null; opted_in: boolean; groups: Classification[]; tags: Classification[] };
 type Page<T> = { data: T[]; current_page: number; last_page: number; prev_page_url: string | null; next_page_url: string | null };
-type Props = { workspaces: Workspace[]; workspace: Workspace | null; contacts: Page<Contact> | null; groups: Classification[]; tags: Classification[]; fields: Classification[]; filters: { search: string; tag: string } };
+type Props = { contacts: Page<Contact>; groups: Classification[]; tags: Classification[]; fields: Classification[]; filters: { search: string; tag: string } };
 
-function ContactForm({ workspace, contact, groups, tags, onCancel }: { workspace: Workspace; contact: Contact | null; groups: Classification[]; tags: Classification[]; onCancel: () => void }) {
+function ContactForm({ base, contact, groups, tags, onCancel }: { base: string; contact: Contact | null; groups: Classification[]; tags: Classification[]; onCancel: () => void }) {
     const t = useTranslation();
     const form = useForm({
         name: contact?.name ?? '', phone: contact?.phone ?? '', email: contact?.email ?? '', company: contact?.company ?? '',
         opted_in: contact?.opted_in ?? false, groups: contact?.groups.map(item => item.id) ?? [],
         tags: contact?.tags.map(item => item.id) ?? [],
     });
-    const base = `/workspaces/${workspace.id}/contacts`;
     function submit(event: FormEvent) {
         event.preventDefault();
         const options = { preserveScroll: true, onSuccess: () => { form.reset(); onCancel(); } };
@@ -129,28 +126,25 @@ function ContactList({ base, contacts, tags, filters, onEdit }: { base: string; 
     </Panel>;
 }
 
-export default function Contacts({ workspaces, workspace, contacts, groups, tags, fields, filters }: Props) {
+export default function Contacts({ contacts, groups, tags, fields, filters }: Props) {
     const t = useTranslation();
     const [editing, setEditing] = useState<Contact | null>(null);
-    const base = workspace ? `/workspaces/${workspace.id}/contacts` : '';
+    const base = '/contacts';
     return <AppLayout title={t('contacts.title')}>
         <h1 className="text-2xl font-semibold">{t('contacts.title')}</h1>
-        <Field label={t('contacts.workspace')}><select className="h-10 rounded-lg border border-border bg-card px-3" value={workspace?.id ?? ''} onChange={event => { setEditing(null); router.visit(event.target.value ? `/workspaces/${event.target.value}/contacts` : '/contacts'); }}>
-            <option value="">{t('contacts.select_workspace')}</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></Field>
-        {workspace && <>
-            <Panel title={t(editing ? 'contacts.edit' : 'contacts.create')}><ContactForm key={`${workspace.id}-${editing?.id ?? 'new'}`} workspace={workspace} contact={editing} groups={groups} tags={tags} onCancel={() => setEditing(null)} /></Panel>
-            {contacts && <ContactList key={`${workspace.id}-${contacts.current_page}-${filters.search}-${filters.tag}`} base={base} contacts={contacts} tags={tags} filters={filters} onEdit={setEditing} />}
+        <>
+            <Panel title={t(editing ? 'contacts.edit' : 'contacts.create')}><ContactForm key={editing?.id ?? 'new'} base={base} contact={editing} groups={groups} tags={tags} onCancel={() => setEditing(null)} /></Panel>
+            <ContactList key={`${contacts.current_page}-${filters.search}-${filters.tag}`} base={base} contacts={contacts} tags={tags} filters={filters} onEdit={setEditing} />
             <Panel title={t('contacts.custom_fields')}>
                 <p className="text-sm text-muted-foreground">{t('contacts.fields_help')}</p>
-                <CustomFieldForm key={`new-${workspace.id}`} base={base} />
+                <CustomFieldForm key="new-field" base={base} />
                 {fields.map(item => <CustomFieldForm key={item.id} base={base} item={item} />)}
             </Panel>
             {(['groups', 'tags'] as const).map(kind => <Panel key={kind} title={t(`contacts.${kind}`)}>
-                <ClassificationForm key={`${workspace.id}-${kind}`} base={base} kind={kind} />
+                <ClassificationForm key={kind} base={base} kind={kind} />
                 {(kind === 'groups' ? groups : tags).map(item => <ClassificationForm key={item.id} base={base} kind={kind} item={item} />)}
             </Panel>)}
-            <Panel title={t('contacts.transfer')}><ImportForm key={workspace.id} base={base} /><div className="flex gap-3 text-sm"><a className="underline" href={`${base}/export/csv`}>{t('contacts.export_csv')}</a><a className="underline" href={`${base}/export/xlsx`}>{t('contacts.export_xlsx')}</a></div></Panel>
-        </>}
+            <Panel title={t('contacts.transfer')}><ImportForm key="import" base={base} /><div className="flex gap-3 text-sm"><a className="underline" href={`${base}/export/csv`}>{t('contacts.export_csv')}</a><a className="underline" href={`${base}/export/xlsx`}>{t('contacts.export_xlsx')}</a></div></Panel>
+        </>
     </AppLayout>;
 }

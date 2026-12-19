@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\User;
-use App\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -27,9 +26,8 @@ test('only administrators can create and revoke their own report tokens', functi
 
 test('report api requires an admin bearer token with the report ability and honors revocation and demotion', function () {
     $admin = User::factory()->create(['type' => 'admin']);
-    $workspace = Workspace::factory()->create();
     $id = DB::table('broadcasts')->insertGetId([
-        'workspace_id' => $workspace->id, 'created_by' => $admin->id, 'request_id' => (string) Str::uuid(),
+        'created_by' => $admin->id, 'request_id' => (string) Str::uuid(),
         'name' => 'Report', 'business_account_id' => '123', 'phone_number_id' => '456',
         'template_name' => 'hello', 'template_language' => 'en', 'scheduled_at' => now(), 'created_at' => now(), 'updated_at' => now(),
     ]);
@@ -61,7 +59,7 @@ test('demoting an administrator revokes existing tokens permanently', function (
     $target = User::factory()->create(['type' => 'admin']);
     $token = $target->createToken('reports', ['broadcast-reports:read']);
     $this->actingAs($admin)->put("/users/{$target->id}", [
-        'name' => $target->name, 'email' => $target->email, 'type' => 'user', 'permissions' => [], 'workspaces' => [],
+        'name' => $target->name, 'email' => $target->email, 'type' => 'user', 'permissions' => [],
     ])->assertSessionHasNoErrors();
     $this->assertDatabaseMissing('personal_access_tokens', ['id' => $token->accessToken->id]);
 });

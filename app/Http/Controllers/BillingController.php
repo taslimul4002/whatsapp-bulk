@@ -20,26 +20,24 @@ class BillingController extends Controller
         $purchaseBalances = DB::table('billing_purchases')
             ->join('credit_ledger', 'credit_ledger.purchase_id', '=', 'billing_purchases.id')
             ->whereIn('billing_purchases.status', ['paid', 'refund_pending', 'review', 'refunded'])
-            ->groupBy('billing_purchases.id', 'billing_purchases.workspace_id', 'billing_purchases.status', 'billing_purchases.expires_at')
-            ->selectRaw("billing_purchases.workspace_id, CASE WHEN billing_purchases.status = 'paid' AND (billing_purchases.expires_at IS NULL OR billing_purchases.expires_at > ?) THEN SUM(credit_ledger.credits) WHEN SUM(credit_ledger.credits) < 0 THEN SUM(credit_ledger.credits) ELSE 0 END as credits", [now()]);
+            ->groupBy('billing_purchases.id', 'billing_purchases.status', 'billing_purchases.expires_at')
+            ->selectRaw("CASE WHEN billing_purchases.status = 'paid' AND (billing_purchases.expires_at IS NULL OR billing_purchases.expires_at > ?) THEN SUM(credit_ledger.credits) WHEN SUM(credit_ledger.credits) < 0 THEN SUM(credit_ledger.credits) ELSE 0 END as credits", [now()]);
         $grantBalances = DB::table('broadcast_credit_grants')
             ->join('billing_purchases', 'billing_purchases.id', '=', 'broadcast_credit_grants.purchase_id')
-            ->groupBy('billing_purchases.workspace_id')
-            ->selectRaw("billing_purchases.workspace_id, SUM(CASE WHEN billing_purchases.status = 'paid' OR broadcast_credit_grants.balance < 0 THEN broadcast_credit_grants.balance ELSE 0 END) as credits");
+            ->groupBy('broadcast_credit_grants.id', 'billing_purchases.status')
+            ->selectRaw("SUM(CASE WHEN billing_purchases.status = 'paid' OR broadcast_credit_grants.balance < 0 THEN broadcast_credit_grants.balance ELSE 0 END) as credits");
 
         return Inertia::render('BillingSettings', [
             'plans' => DB::table('billing_plans')->orderBy('id')->get(),
-            'workspaces' => DB::table('workspaces')->orderBy('name')->get(['id', 'name']),
-            'purchases' => DB::table('billing_purchases')->join('workspaces', 'workspaces.id', '=', 'billing_purchases.workspace_id')
-                ->leftJoin('billing_invoices', 'billing_invoices.purchase_id', '=', 'billing_purchases.id')
+            'purchases' => DB::table('billing_purchases')->leftJoin('billing_invoices', 'billing_invoices.purchase_id', '=', 'billing_purchases.id')
                 ->orderByDesc('billing_purchases.id')->paginate(50, [
-                    'billing_purchases.*', 'workspaces.name as workspace_name', 'billing_invoices.number as invoice_number',
+                    'billing_purchases.*', 'billing_invoices.number as invoice_number',
                 ], 'purchases_page')->withQueryString(),
-            'ledger' => DB::table('credit_ledger')->join('workspaces', 'workspaces.id', '=', 'credit_ledger.workspace_id')
-                ->orderByDesc('credit_ledger.id')->paginate(50, ['credit_ledger.*', 'workspaces.name as workspace_name'], 'ledger_page')->withQueryString(),
+            'ledger' => DB::table('credit_ledger')->orderByDesc('id')
+                ->paginate(50, ['*'], 'ledger_page')->withQueryString(),
             'transactions' => DB::table('billing_transactions')->orderByDesc('id')->paginate(50, ['*'], 'transactions_page')->withQueryString(),
-            'balances' => DB::query()->fromSub($purchaseBalances->unionAll($grantBalances), 'balances')
-                ->groupBy('workspace_id')->havingRaw('SUM(credits) <> 0')->selectRaw('workspace_id, SUM(credits) as credits')->get(),
+            'balance' => (int) DB::query()->fromSub($purchaseBalances->unionAll($grantBalances), 'balances')
+                ->selectRaw('COALESCE(SUM(credits), 0) as credits')->value('credits'),
         ]);
     }
 
@@ -75,14 +73,12 @@ class BillingController extends Controller
     {
         $data = $request->validate([
             'request_id' => ['required', 'uuid'],
-            'workspace_id' => ['required', 'integer', 'exists:workspaces,id'],
             'plan_id' => ['required', 'integer', 'exists:billing_plans,id'],
         ]);
         $id = DB::transaction(function () use ($data, $request): int {
             $existing = DB::table('billing_purchases')->where('request_id', $data['request_id'])->lockForUpdate()->first();
             if ($existing) {
-                if ((int) $existing->workspace_id !== (int) $data['workspace_id']
-                    || (int) $existing->plan_id !== (int) $data['plan_id']
+                if ((int) $existing->plan_id !== (int) $data['plan_id']
                     || (int) $existing->created_by !== (int) $request->user()->id) {
                     throw ValidationException::withMessages(['request_id' => 'This request has already been used.']);
                 }
@@ -96,7 +92,7 @@ class BillingController extends Controller
             }
 
             DB::table('billing_purchases')->insertOrIgnore([
-                'workspace_id' => $data['workspace_id'], 'plan_id' => $plan->id, 'created_by' => $request->user()->id,
+                'plan_id' => $plan->id, 'created_by' => $request->user()->id,
                 'plan_name' => $plan->name, 'price_cents' => $plan->price_cents, 'credits' => $plan->credits,
                 'expiry_days' => $plan->expiry_days, 'status' => 'creating', 'request_id' => $data['request_id'],
                 'capture_request_id' => (string) Str::uuid(),
@@ -105,7 +101,6 @@ class BillingController extends Controller
 
             $purchase = DB::table('billing_purchases')->where('request_id', $data['request_id'])->lockForUpdate()->first();
             if (! $purchase
-                || (int) $purchase->workspace_id !== (int) $data['workspace_id']
                 || (int) $purchase->plan_id !== (int) $data['plan_id']
                 || (int) $purchase->created_by !== (int) $request->user()->id) {
                 throw ValidationException::withMessages(['request_id' => 'This request has already been used.']);

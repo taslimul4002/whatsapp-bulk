@@ -5,13 +5,13 @@ import AppLayout from '@/layouts/app-layout';
 import type { Shared } from '@/types';
 
 type Props = {
-    workspaces: { id: number; name: string; broadcasts: number }[];
-    statuses: { workspace_id: number; status: string; total: number }[];
+    broadcastCount: number;
+    statuses: { status: string; total: number }[];
     days: number;
     inboxStats: { newConversations: number; openConversations: number; unassignedConversations: number; incomingMessages: number } | null;
 };
 
-export default function Dashboard({ workspaces, statuses, days, inboxStats }: Props) {
+export default function Dashboard({ broadcastCount, statuses, days, inboxStats }: Props) {
     const t = useTranslation();
     const { auth } = usePage<Shared>().props;
 
@@ -43,18 +43,11 @@ export default function Dashboard({ workspaces, statuses, days, inboxStats }: Pr
             </Panel>}
             {auth.user?.type === 'admin' ? <Panel title={t('dashboard.broadcast_summary')}>
                 <a className="text-primary underline" href="/dashboard/recipients.csv">{t('dashboard.export_csv')}</a>
-                {workspaces.length === 0 && <p className="text-sm text-muted-foreground">{t('dashboard.no_workspaces')}</p>}
-                <ul className="divide-y divide-border">
-                    {workspaces.map(workspace => <li key={workspace.id} className="flex flex-col gap-2 py-3">
-                        <p className="font-medium">{workspace.name}</p>
-                        <p>{t('broadcasts.title')}: {workspace.broadcasts}</p>
-                        <p>{t('dashboard.recipient_statuses')}</p>
-                        <div className="flex flex-wrap gap-3">
-                            {statuses.filter(status => status.workspace_id === workspace.id).map(status =>
-                                <span key={status.status}>{t(`broadcasts.status_${status.status}`)}: {status.total}</span>)}
-                        </div>
-                    </li>)}
-                </ul>
+                <p>{t('broadcasts.title')}: {broadcastCount}</p>
+                <p>{t('dashboard.recipient_statuses')}</p>
+                <div className="flex flex-wrap gap-3">
+                    {statuses.map(status => <span key={status.status}>{t(`broadcasts.status_${status.status}`)}: {status.total}</span>)}
+                </div>
             </Panel> : <Panel title={t('dashboard.getting_started')}>
                 <p className="text-sm text-muted-foreground">{t('dashboard.foundation_ready')}</p>
             </Panel>}

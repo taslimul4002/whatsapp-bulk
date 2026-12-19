@@ -6,7 +6,7 @@ use Illuminate\Notifications\Notification;
 
 class BroadcastAlert extends Notification
 {
-    public function __construct(public int $broadcastId, public int $workspaceId, public string $event, public ?int $recipientId = null) {}
+    public function __construct(public int $broadcastId, public string $event, public ?int $recipientId = null) {}
 
     /** @return array<int, string> */
     public function via(object $notifiable): array
@@ -17,6 +17,6 @@ class BroadcastAlert extends Notification
     /** @return array<string, mixed> */
     public function toArray(object $notifiable): array
     {
-        return ['broadcast_id' => $this->broadcastId, 'workspace_id' => $this->workspaceId, 'event' => $this->event, 'recipient_id' => $this->recipientId];
+        return ['broadcast_id' => $this->broadcastId, 'event' => $this->event, 'recipient_id' => $this->recipientId];
     }
 }

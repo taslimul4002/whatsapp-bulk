@@ -4,13 +4,12 @@ import { Field, Input, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
-import type { Workspace } from '@/types';
 
 type Classification = { id: number; name: string };
 type Contact = { id: number; name: string; phone: string; email: string | null; company: string | null; opted_in: boolean; groups: Classification[]; tags: Classification[] };
 type CustomField = { id: number; name: string; value: string | null };
 type Note = { id: number; body: string; author: string | null; created_at: string };
-type Props = { workspace: Workspace; contact: Contact; fields: CustomField[]; notes: { data: Note[]; current_page: number; last_page: number; prev_page_url: string | null; next_page_url: string | null } };
+type Props = { contact: Contact; fields: CustomField[]; notes: { data: Note[]; current_page: number; last_page: number; prev_page_url: string | null; next_page_url: string | null } };
 
 function FieldValue({ base, field }: { base: string; field: CustomField }) {
     const t = useTranslation();
@@ -38,14 +37,13 @@ function NoteForm({ base }: { base: string }) {
     </form>;
 }
 
-export default function ContactProfile({ workspace, contact, fields, notes }: Props) {
+export default function ContactProfile({ contact, fields, notes }: Props) {
     const t = useTranslation();
-    const base = `/workspaces/${workspace.id}/contacts/${contact.id}`;
+    const base = `/contacts/${contact.id}`;
     return <AppLayout title={t('contacts.profile')}>
-        <Link className="underline" href={`/workspaces/${workspace.id}/contacts`}>{t('contacts.back')}</Link>
+        <Link className="underline" href="/contacts">{t('contacts.back')}</Link>
         <h1 className="text-2xl font-semibold">{contact.name}</h1>
         <Panel title={t('contacts.profile')}>
-            <p>{t('contacts.workspace')}: {workspace.name}</p>
             <p>{t('contacts.phone')}: <span dir="ltr">{contact.phone}</span></p>
             <p>{t('contacts.email')}: {contact.email || '—'}</p>
             <p>{t('contacts.company')}: {contact.company || '—'}</p>

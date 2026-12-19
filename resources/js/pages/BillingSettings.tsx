@@ -6,12 +6,11 @@ import { useTranslation } from '@/hooks/use-translation';
 import SettingsLayout from '@/layouts/settings-layout';
 
 type Plan = { id: number; name: string; price_cents: number; credits: number; expiry_days: number | null; active: boolean | number };
-type Workspace = { id: number; name: string };
-type Purchase = { id: number; workspace_name: string; plan_name: string; price_cents: number; credits: number; status: string; invoice_number: string | null; expires_at: string | null; review_required: boolean | number };
-type Ledger = { id: number; workspace_name: string; purchase_id: number; type: string; credits: number; created_at: string };
+type Purchase = { id: number; plan_name: string; price_cents: number; credits: number; status: string; invoice_number: string | null; expires_at: string | null; review_required: boolean | number };
+type Ledger = { id: number; purchase_id: number; type: string; credits: number; created_at: string };
 type Transaction = { id: number; purchase_id: number; type: string; provider_id: string; amount_cents: number; created_at: string };
 type Page<T> = { data: T[]; prev_page_url: string | null; next_page_url: string | null; current_page: number; last_page: number };
-type Props = { plans: Plan[]; workspaces: Workspace[]; purchases: Page<Purchase>; ledger: Page<Ledger>; transactions: Page<Transaction>; balances: { workspace_id: number; credits: number }[] };
+type Props = { plans: Plan[]; purchases: Page<Purchase>; ledger: Page<Ledger>; transactions: Page<Transaction>; balance: number };
 
 function Pagination({ page }: { page: Page<unknown> }) {
     const t = useTranslation();
@@ -46,9 +45,9 @@ function PlanForm({ plan }: { plan?: Plan }) {
     </form>;
 }
 
-export default function BillingSettings({ plans, workspaces, purchases, ledger, transactions, balances }: Props) {
+export default function BillingSettings({ plans, purchases, ledger, transactions, balance }: Props) {
     const t = useTranslation();
-    const purchase = useForm({ request_id: crypto.randomUUID(), workspace_id: '', plan_id: '' });
+    const purchase = useForm({ request_id: crypto.randomUUID(), plan_id: '' });
     const money = (cents: number) => `USD ${(cents / 100).toFixed(2)}`;
     function buy(event: FormEvent) {
         event.preventDefault();
@@ -63,11 +62,6 @@ export default function BillingSettings({ plans, workspaces, purchases, ledger, 
         </Panel>
         <Panel title={t('billing.purchase')}>
             <form onSubmit={buy} className="flex flex-col gap-4">
-                <Field label={t('billing.workspace')} error={purchase.errors.workspace_id}>
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.workspace_id} onChange={e => purchase.setData(data => ({ ...data, workspace_id: e.target.value, request_id: crypto.randomUUID() }))}>
-                        <option value="">{t('billing.select')}</option>{workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                    </select>
-                </Field>
                 <Field label={t('billing.package')} error={purchase.errors.plan_id}>
                     <select className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.plan_id} onChange={e => purchase.setData(data => ({ ...data, plan_id: e.target.value, request_id: crypto.randomUUID() }))}>
                         <option value="">{t('billing.select')}</option>{plans.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name} — {money(p.price_cents)} — {p.credits}</option>)}
@@ -76,13 +70,11 @@ export default function BillingSettings({ plans, workspaces, purchases, ledger, 
                 <Button className="self-start" disabled={purchase.processing}>{t('billing.pay')}</Button>
             </form>
         </Panel>
-        <Panel title={t('billing.balances')}>
-            {workspaces.length === 0 ? <p>{t('billing.none')}</p> : workspaces.map(w => <p key={w.id}>{w.name}: {balances.find(b => b.workspace_id === w.id)?.credits ?? 0}</p>)}
-        </Panel>
+        <Panel title={t('billing.balances')}><p>{balance}</p></Panel>
         <Panel title={t('billing.purchases')}>
             {purchases.data.length === 0 && <p>{t('billing.none')}</p>}
             {purchases.data.map(p => <div key={p.id} className="flex flex-col gap-2 rounded-lg border border-border p-4 text-sm">
-                <p>#{p.id} — {p.workspace_name} — {p.plan_name} — {money(p.price_cents)} — {p.credits} {t('billing.credits')}</p>
+                <p>#{p.id} — {p.plan_name} — {money(p.price_cents)} — {p.credits} {t('billing.credits')}</p>
                 <p>{t('billing.status')}: {p.status}{Boolean(p.review_required) && ` — ${t('billing.review')}`}</p>
                 {p.invoice_number && <p>{t('billing.invoice')}: {p.invoice_number}</p>}
                 {p.expires_at && <p>{t('billing.expired')}: {p.expires_at}</p>}
@@ -101,7 +93,7 @@ export default function BillingSettings({ plans, workspaces, purchases, ledger, 
         </Panel>
         <Panel title={t('billing.ledger')}>
             {ledger.data.length === 0 && <p>{t('billing.none')}</p>}
-            {ledger.data.map(entry => <p key={entry.id} className="text-sm">{entry.workspace_name} — #{entry.purchase_id} — {entry.type} — {entry.credits} — {entry.created_at}</p>)}
+            {ledger.data.map(entry => <p key={entry.id} className="text-sm">#{entry.purchase_id} — {entry.type} — {entry.credits} — {entry.created_at}</p>)}
             <Pagination page={ledger} />
         </Panel>
     </SettingsLayout>;

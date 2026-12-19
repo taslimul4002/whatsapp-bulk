@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Workspace;
 use App\Support\Permissions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,18 +14,12 @@ class PipelineController extends Controller
 {
     public function index(Request $request): Response
     {
-        return $this->render($request, null);
+        return $this->render($request);
     }
 
-    public function show(Request $request, Workspace $workspace): Response
+    private function render(Request $request): Response
     {
-        return $this->render($request, $workspace);
-    }
-
-    private function render(Request $request, ?Workspace $workspace): Response
-    {
-        $workspaces = $request->user()->isAdmin() ? Workspace::query() : $request->user()->workspaces();
-        $pipelines = $workspace ? DB::table('pipelines')->where('workspace_id', $workspace->id)->orderBy('name')->orderBy('id')->get() : collect();
+        $pipelines = DB::table('pipelines')->orderBy('name')->orderBy('id')->get();
         $input = $request->validate(['pipeline' => ['nullable', 'integer']]);
         $pipeline = isset($input['pipeline'])
             ? $pipelines->firstWhere('id', (int) $input['pipeline'])
@@ -34,8 +27,8 @@ class PipelineController extends Controller
         abort_if(isset($input['pipeline']) && ! $pipeline, 404);
         $canViewContacts = $request->user()->hasPermission(Permissions::Contacts);
         $canViewInbox = $canViewContacts && $request->user()->hasPermission(Permissions::Inbox);
-        $contacts = $workspace && $canViewContacts
-            ? $workspace->contacts()->orderBy('name')->orderBy('id')->get(['id', 'name', 'phone'])
+        $contacts = $canViewContacts
+            ? DB::table('contacts')->orderBy('name')->orderBy('id')->get(['id', 'name', 'phone'])
             : collect();
         $stages = $pipeline
             ? DB::table('pipeline_stages')->where('pipeline_id', $pipeline->id)->orderBy('position')->orderBy('id')->get()
@@ -71,8 +64,6 @@ class PipelineController extends Controller
             : collect();
 
         return Inertia::render('Pipelines', [
-            'workspaces' => $workspaces->orderBy('name')->get(['workspaces.id', 'workspaces.name']),
-            'workspace' => $workspace?->only('id', 'name'),
             'pipelines' => $pipelines,
             'pipeline' => $pipeline,
             'stages' => $stages,
@@ -84,47 +75,47 @@ class PipelineController extends Controller
         ]);
     }
 
-    public function store(Request $request, Workspace $workspace): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
         $data = $request->validate(['name' => ['required', 'string', 'max:100']]);
-        $id = DB::table('pipelines')->insertGetId([...$data, 'workspace_id' => $workspace->id, 'created_at' => now(), 'updated_at' => now()]);
+        $id = DB::table('pipelines')->insertGetId([...$data, 'created_at' => now(), 'updated_at' => now()]);
 
-        return redirect()->route('pipelines.workspace', ['workspace' => $workspace, 'pipeline' => $id])->with('success', 'flash.pipeline_saved');
+        return redirect()->route('pipelines.index', ['pipeline' => $id])->with('success', 'flash.pipeline_saved');
     }
 
-    public function update(Request $request, Workspace $workspace, int $pipeline): RedirectResponse
+    public function update(Request $request, int $pipeline): RedirectResponse
     {
-        $this->pipeline($workspace, $pipeline);
+        $this->pipeline($pipeline);
         $data = $request->validate(['name' => ['required', 'string', 'max:100']]);
         DB::table('pipelines')->where('id', $pipeline)->update([...$data, 'updated_at' => now()]);
 
         return back()->with('success', 'flash.pipeline_saved');
     }
 
-    public function destroy(Workspace $workspace, int $pipeline): RedirectResponse
+    public function destroy(int $pipeline): RedirectResponse
     {
-        DB::transaction(function () use ($workspace, $pipeline): void {
-            $this->pipeline($workspace, $pipeline, true);
+        DB::transaction(function () use ($pipeline): void {
+            $this->pipeline($pipeline, true);
             DB::table('deals')->where('pipeline_id', $pipeline)->delete();
             DB::table('pipeline_stages')->where('pipeline_id', $pipeline)->delete();
             DB::table('pipelines')->where('id', $pipeline)->delete();
         }, 3);
 
-        return redirect()->route('pipelines.workspace', $workspace)->with('success', 'flash.pipeline_deleted');
+        return redirect()->route('pipelines.index')->with('success', 'flash.pipeline_deleted');
     }
 
-    public function storeStage(Request $request, Workspace $workspace, int $pipeline): RedirectResponse
+    public function storeStage(Request $request, int $pipeline): RedirectResponse
     {
-        $this->pipeline($workspace, $pipeline);
+        $this->pipeline($pipeline);
         $data = $this->stageData($request);
         DB::table('pipeline_stages')->insert([...$data, 'pipeline_id' => $pipeline, 'created_at' => now(), 'updated_at' => now()]);
 
         return back()->with('success', 'flash.stage_saved');
     }
 
-    public function updateStage(Request $request, Workspace $workspace, int $pipeline, int $stage): RedirectResponse
+    public function updateStage(Request $request, int $pipeline, int $stage): RedirectResponse
     {
-        $this->pipeline($workspace, $pipeline);
+        $this->pipeline($pipeline);
         $this->stage($pipeline, $stage);
         $data = $this->stageData($request);
         DB::table('pipeline_stages')->where('id', $stage)->update([...$data, 'updated_at' => now()]);
@@ -132,10 +123,10 @@ class PipelineController extends Controller
         return back()->with('success', 'flash.stage_saved');
     }
 
-    public function destroyStage(Workspace $workspace, int $pipeline, int $stage): RedirectResponse
+    public function destroyStage(int $pipeline, int $stage): RedirectResponse
     {
-        $deleted = DB::transaction(function () use ($workspace, $pipeline, $stage): bool {
-            $this->pipeline($workspace, $pipeline, true);
+        $deleted = DB::transaction(function () use ($pipeline, $stage): bool {
+            $this->pipeline($pipeline, true);
             $this->stage($pipeline, $stage, true);
             if (DB::table('deals')->where('stage_id', $stage)->exists()) {
                 return false;
@@ -148,10 +139,10 @@ class PipelineController extends Controller
         return $deleted ? back()->with('success', 'flash.stage_deleted') : back()->withErrors(['stage' => 'pipelines.stage_has_deals']);
     }
 
-    public function storeDeal(Request $request, Workspace $workspace, int $pipeline): RedirectResponse
+    public function storeDeal(Request $request, int $pipeline): RedirectResponse
     {
-        $this->pipeline($workspace, $pipeline);
-        $data = $this->dealData($request, $workspace, $pipeline);
+        $this->pipeline($pipeline);
+        $data = $this->dealData($request, $pipeline);
         DB::transaction(function () use ($pipeline, $data): void {
             $this->stage($pipeline, (int) $data['stage_id'], true);
             DB::table('deals')->insert([...$data, 'pipeline_id' => $pipeline, 'created_at' => now(), 'updated_at' => now()]);
@@ -160,11 +151,11 @@ class PipelineController extends Controller
         return back()->with('success', 'flash.deal_saved');
     }
 
-    public function updateDeal(Request $request, Workspace $workspace, int $pipeline, int $deal): RedirectResponse
+    public function updateDeal(Request $request, int $pipeline, int $deal): RedirectResponse
     {
-        $this->pipeline($workspace, $pipeline);
+        $this->pipeline($pipeline);
         $record = $this->deal($pipeline, $deal);
-        $data = $this->dealData($request, $workspace, $pipeline, $record->currency);
+        $data = $this->dealData($request, $pipeline, $record->currency);
         DB::transaction(function () use ($pipeline, $deal, $data): void {
             $this->stage($pipeline, (int) $data['stage_id'], true);
             $this->deal($pipeline, $deal);
@@ -174,18 +165,18 @@ class PipelineController extends Controller
         return back()->with('success', 'flash.deal_saved');
     }
 
-    public function destroyDeal(Workspace $workspace, int $pipeline, int $deal): RedirectResponse
+    public function destroyDeal(int $pipeline, int $deal): RedirectResponse
     {
-        $this->pipeline($workspace, $pipeline);
+        $this->pipeline($pipeline);
         $this->deal($pipeline, $deal);
         DB::table('deals')->where('id', $deal)->delete();
 
         return back()->with('success', 'flash.deal_deleted');
     }
 
-    public function moveDeal(Request $request, Workspace $workspace, int $pipeline, int $deal): RedirectResponse
+    public function moveDeal(Request $request, int $pipeline, int $deal): RedirectResponse
     {
-        $this->pipeline($workspace, $pipeline);
+        $this->pipeline($pipeline);
         $this->deal($pipeline, $deal);
         $data = $request->validate([
             'stage_id' => ['required', 'integer', Rule::exists('pipeline_stages', 'id')->where('pipeline_id', $pipeline)],
@@ -199,9 +190,9 @@ class PipelineController extends Controller
         return back()->with('success', 'flash.deal_saved');
     }
 
-    private function pipeline(Workspace $workspace, int $pipeline, bool $lock = false): object
+    private function pipeline(int $pipeline, bool $lock = false): object
     {
-        $query = DB::table('pipelines')->where('workspace_id', $workspace->id)->where('id', $pipeline);
+        $query = DB::table('pipelines')->where('id', $pipeline);
         $record = ($lock ? $query->lockForUpdate() : $query)->first();
         abort_unless($record, 404);
 
@@ -234,7 +225,7 @@ class PipelineController extends Controller
         ]);
     }
 
-    private function dealData(Request $request, Workspace $workspace, int $pipeline, ?string $existingCurrency = null): array
+    private function dealData(Request $request, int $pipeline, ?string $existingCurrency = null): array
     {
         abort_if($request->exists('contact_id') && ! $request->user()->hasPermission(Permissions::Contacts), 403);
         $currencies = DB::table('currencies')->pluck('code')->all();
@@ -249,7 +240,7 @@ class PipelineController extends Controller
             'description' => ['nullable', 'string', 'max:4000'],
         ];
         if ($request->user()->hasPermission(Permissions::Contacts)) {
-            $rules['contact_id'] = ['nullable', 'integer', Rule::exists('contacts', 'id')->where('workspace_id', $workspace->id)];
+            $rules['contact_id'] = ['nullable', 'integer', Rule::exists('contacts', 'id')];
         }
 
         return $request->validate($rules);

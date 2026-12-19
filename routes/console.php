@@ -20,7 +20,7 @@ Artisan::command('billing:expire-credits', function (BillingService $billing): v
                 $billing->expire($purchase->id);
             }
         });
-})->purpose('Record expired workspace credits');
+})->purpose('Record expired credits');
 
 Schedule::command('billing:expire-credits')->everyMinute()->withoutOverlapping();
 

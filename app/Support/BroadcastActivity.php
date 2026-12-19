@@ -32,9 +32,8 @@ class BroadcastActivity
 
     private function notify(int $broadcastId, string $event, ?int $recipientId = null): void
     {
-        $workspaceId = DB::table('broadcasts')->where('id', $broadcastId)->value('workspace_id');
         User::query()->where('type', 'admin')->each(
-            fn (User $admin) => $admin->notify(new BroadcastAlert($broadcastId, (int) $workspaceId, $event, $recipientId))
+            fn (User $admin) => $admin->notify(new BroadcastAlert($broadcastId, $event, $recipientId))
         );
     }
 

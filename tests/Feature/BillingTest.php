@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\User;
-use App\Models\Workspace;
 use App\Support\BillingService;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,14 +20,13 @@ function billingAdmin(): User
 
 function billingPurchase(array $attributes = []): int
 {
-    $workspace = Workspace::factory()->create();
     $plan = DB::table('billing_plans')->insertGetId([
         'name' => 'Standard', 'price_cents' => 1000, 'credits' => 100,
         'expiry_days' => 30, 'active' => true, 'created_at' => now(), 'updated_at' => now(),
     ]);
 
     return DB::table('billing_purchases')->insertGetId(array_merge([
-        'workspace_id' => $workspace->id, 'plan_id' => $plan, 'plan_name' => 'Standard',
+        'plan_id' => $plan, 'plan_name' => 'Standard',
         'price_cents' => 1000, 'credits' => 100, 'expiry_days' => 30, 'status' => 'pending',
         'request_id' => (string) Str::uuid(), 'capture_request_id' => (string) Str::uuid(), 'paypal_order_id' => 'ORDER123',
         'created_at' => now(), 'updated_at' => now(),
@@ -79,7 +77,6 @@ test('administrators manage validated packages', function () {
 
 test('checkout creates a price snapshot and does not grant credits', function () {
     billingHttp();
-    $workspace = Workspace::factory()->create();
     $plan = DB::table('billing_plans')->insertGetId([
         'name' => 'Package', 'price_cents' => 1000, 'credits' => 100, 'expiry_days' => 30,
         'active' => true, 'created_at' => now(), 'updated_at' => now(),
@@ -91,20 +88,18 @@ test('checkout creates a price snapshot and does not grant credits', function ()
         ]),
     ]);
     $requestId = (string) Str::uuid();
-    $data = ['request_id' => $requestId, 'workspace_id' => $workspace->id, 'plan_id' => $plan];
+    $data = ['request_id' => $requestId, 'plan_id' => $plan];
     $this->actingAs(billingAdmin())->post('/settings/billing/purchases', $data)->assertRedirect();
     $this->post('/settings/billing/purchases', $data)->assertRedirect();
-    $this->assertDatabaseHas('billing_purchases', ['workspace_id' => $workspace->id, 'status' => 'pending', 'price_cents' => 1000, 'credits' => 100, 'paypal_order_id' => 'ORDER123']);
+    $this->assertDatabaseHas('billing_purchases', ['plan_id' => $plan, 'status' => 'pending', 'price_cents' => 1000, 'credits' => 100, 'paypal_order_id' => 'ORDER123']);
     $this->assertDatabaseCount('billing_purchases', 1);
     $this->assertDatabaseCount('credit_ledger', 0);
     Http::assertSent(fn ($request) => str_ends_with($request->url(), '/v2/checkout/orders')
         && $request['purchase_units'][0]['amount']['value'] === '10.00');
 });
 
-test('a purchase idempotency key cannot be reused for a different workspace or plan', function () {
+test('a purchase idempotency key cannot be reused for a different plan', function () {
     billingHttp();
-    $workspace = Workspace::factory()->create();
-    $otherWorkspace = Workspace::factory()->create();
     $plan = DB::table('billing_plans')->insertGetId([
         'name' => 'Package', 'price_cents' => 1000, 'credits' => 100, 'active' => true,
         'created_at' => now(), 'updated_at' => now(),
@@ -121,10 +116,10 @@ test('a purchase idempotency key cannot be reused for a different workspace or p
     ]);
     $requestId = (string) Str::uuid();
     $this->actingAs(billingAdmin())->post('/settings/billing/purchases', [
-        'request_id' => $requestId, 'workspace_id' => $workspace->id, 'plan_id' => $plan,
+        'request_id' => $requestId, 'plan_id' => $plan,
     ])->assertRedirect();
     $this->post('/settings/billing/purchases', [
-        'request_id' => $requestId, 'workspace_id' => $otherWorkspace->id, 'plan_id' => $otherPlan,
+        'request_id' => $requestId, 'plan_id' => $otherPlan,
     ])->assertSessionHasErrors('request_id');
 
     $this->assertDatabaseCount('billing_purchases', 1);
@@ -205,7 +200,7 @@ test('expired unused credits can be fully refunded without duplicating ledger en
     app(BillingService::class)->recordCapture($id, billingOrder($id));
     $this->travel(31)->days();
     config()->set('inertia.ssr.enabled', false);
-    $this->actingAs(billingAdmin())->get('/settings/billing')->assertInertia(fn ($page) => $page->has('balances', 0));
+    $this->actingAs(billingAdmin())->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', 0));
     $this->artisan('billing:expire-credits')->assertSuccessful();
     $this->artisan('billing:expire-credits')->assertSuccessful();
     Http::fake([
@@ -266,7 +261,7 @@ test('purchases with spent credits cannot be refunded', function () {
     app(BillingService::class)->recordCapture($id, billingOrder($id));
     $row = DB::table('billing_purchases')->where('id', $id)->first();
     DB::table('credit_ledger')->insert([
-        'workspace_id' => $row->workspace_id, 'purchase_id' => $id,
+        'purchase_id' => $id,
         'type' => 'usage', 'credits' => -1, 'created_at' => now(),
     ]);
     $this->actingAs(billingAdmin())->post("/settings/billing/purchases/{$id}/refund")->assertConflict();
@@ -285,6 +280,6 @@ test('a refund with uncertain provider outcome stays pending and cannot expose c
     $this->assertDatabaseHas('billing_purchases', ['id' => $id, 'status' => 'refund_pending']);
     $this->assertDatabaseCount('billing_transactions', 1);
     config()->set('inertia.ssr.enabled', false);
-    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->has('balances', 0));
+    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', 0));
     Http::assertSent(fn ($request) => str_ends_with($request->url(), '/refund'));
 });

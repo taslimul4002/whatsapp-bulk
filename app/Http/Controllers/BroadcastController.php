@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Contact;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
-use App\Models\Workspace;
 use App\Support\BroadcastActivity;
 use App\Support\BroadcastService;
 use Illuminate\Http\RedirectResponse;
@@ -19,31 +19,26 @@ use Inertia\Response;
 
 class BroadcastController extends Controller
 {
-    public function index(Request $request, ?Workspace $workspace = null): Response
+    public function index(): Response
     {
-        $workspaces = $request->user()->isAdmin() ? Workspace::query() : $request->user()->workspaces();
-
         return Inertia::render('Broadcasts', [
-            'workspaces' => fn () => $workspaces->orderBy('name')->get(['workspaces.id', 'workspaces.name']),
-            'workspace' => $workspace?->only('id', 'name'),
-            'groups' => fn () => $workspace?->contactGroups()->orderBy('name')->get(['id', 'name']) ?? [],
-            'tags' => fn () => $workspace?->contactTags()->orderBy('name')->get(['id', 'name']) ?? [],
-            'eligibleContacts' => fn () => $workspace ? $workspace->contacts()->where('opted_in', true)
-                ->with(['groups:id', 'tags:id'])->get(['id']) : [],
+            'groups' => fn () => DB::table('contact_groups')->orderBy('name')->get(['id', 'name']),
+            'tags' => fn () => DB::table('contact_tags')->orderBy('name')->get(['id', 'name']),
+            'eligibleContacts' => fn () => Contact::query()->where('opted_in', true)
+                ->with(['groups:id', 'tags:id'])->get(['id']),
             'templates' => function () {
                 $account = WhatsAppAccount::find(1);
 
                 return $account ? WhatsAppTemplate::query()->where('business_account_id', $account->business_account_id)
                     ->where('status', 'APPROVED')->orderBy('name')->get(['id', 'name', 'language', 'components']) : [];
             },
-            'broadcasts' => fn () => $workspace ? $this->overview($workspace) : null,
+            'broadcasts' => fn () => $this->overview(),
         ]);
     }
 
-    private function overview(Workspace $workspace): LengthAwarePaginator
+    private function overview(): LengthAwarePaginator
     {
-        $broadcasts = DB::table('broadcasts')->where('workspace_id', $workspace->id)
-            ->orderByDesc('id')->paginate(50)->withQueryString();
+        $broadcasts = DB::table('broadcasts')->orderByDesc('id')->paginate(50)->withQueryString();
         $counts = DB::table('broadcast_recipients')->whereIn('broadcast_id', $broadcasts->getCollection()->pluck('id'))
             ->select('broadcast_id', 'status')->selectRaw('count(*) as total')->groupBy('broadcast_id', 'status')->get()
             ->groupBy('broadcast_id');
@@ -72,7 +67,7 @@ class BroadcastController extends Controller
         });
     }
 
-    public function store(Request $request, Workspace $workspace, BroadcastService $service): RedirectResponse
+    public function store(Request $request, BroadcastService $service): RedirectResponse
     {
         $data = $request->validate([
             'request_id' => ['required', 'uuid'],
@@ -87,23 +82,22 @@ class BroadcastController extends Controller
         ]);
         if ($data['audience'] !== 'all') {
             $table = $data['audience'] === 'groups' ? 'contact_groups' : 'contact_tags';
-            $count = DB::table($table)->where('workspace_id', $workspace->id)->whereIn('id', $data['classification_ids'])->count();
+            $count = DB::table($table)->whereIn('id', $data['classification_ids'])->count();
             if ($count === 0 || $count !== count($data['classification_ids'])) {
-                throw ValidationException::withMessages(['classification_ids' => 'Select valid groups or tags in this workspace.']);
+                throw ValidationException::withMessages(['classification_ids' => 'Select valid groups or tags.']);
             }
         }
-        $id = $service->create($workspace, $request->user()->id, $data);
+        $id = $service->create($request->user()->id, $data);
 
-        return redirect()->route('broadcasts.show', [$workspace, $id]);
+        return redirect()->route('broadcasts.show', $id);
     }
 
-    public function show(Workspace $workspace, int $broadcast): Response
+    public function show(int $broadcast): Response
     {
-        $record = DB::table('broadcasts')->where('workspace_id', $workspace->id)->where('id', $broadcast)->first();
+        $record = DB::table('broadcasts')->where('id', $broadcast)->first();
         abort_unless($record, 404);
 
         return Inertia::render('BroadcastReport', [
-            'workspace' => $workspace->only('id', 'name'),
             'broadcast' => $record,
             'counts' => DB::table('broadcast_recipients')->where('broadcast_id', $broadcast)->selectRaw('status, count(*) as total')->groupBy('status')->get(),
             'recipients' => DB::table('broadcast_recipients')->where('broadcast_id', $broadcast)->orderBy('id')
@@ -111,25 +105,25 @@ class BroadcastController extends Controller
         ]);
     }
 
-    public function retry(Workspace $workspace, int $broadcast, int $recipient, BroadcastService $service): RedirectResponse
+    public function retry(int $broadcast, int $recipient, BroadcastService $service): RedirectResponse
     {
         abort_unless(DB::table('broadcast_recipients')->where('id', $recipient)->where('broadcast_id', $broadcast)->exists()
-            && DB::table('broadcasts')->where('id', $broadcast)->where('workspace_id', $workspace->id)->exists(), 404);
-        $service->retry($workspace, $recipient, request()->user()->id);
+            && DB::table('broadcasts')->where('id', $broadcast)->exists(), 404);
+        $service->retry($recipient, request()->user()->id);
 
         return back();
     }
 
-    public function resolve(Request $request, Workspace $workspace, int $broadcast, int $recipient, BroadcastService $service): RedirectResponse
+    public function resolve(Request $request, int $broadcast, int $recipient, BroadcastService $service): RedirectResponse
     {
         abort_unless($request->user()->isAdmin(), 403);
         $data = $request->validate([
             'outcome' => ['required', Rule::in(['sent', 'failed'])],
             'message_id' => ['nullable', 'required_if:outcome,sent', 'string', 'max:255', Rule::unique('broadcast_recipients', 'message_id')],
         ]);
-        DB::transaction(function () use ($workspace, $broadcast, $recipient, $service, $data, $request): void {
+        DB::transaction(function () use ($broadcast, $recipient, $service, $data, $request): void {
             $record = DB::table('broadcast_recipients')->where('id', $recipient)->where('broadcast_id', $broadcast)->lockForUpdate()->first();
-            $parent = DB::table('broadcasts')->where('id', $broadcast)->where('workspace_id', $workspace->id)->first();
+            $parent = DB::table('broadcasts')->where('id', $broadcast)->first();
             abort_unless($record && $parent, 404);
             if ($record->status !== 'review' || ! $record->attempted_at || now()->lt(Carbon::parse($record->attempted_at)->addMinutes(2))) {
                 throw ValidationException::withMessages(['outcome' => 'Only review items at least two minutes old can be resolved.']);

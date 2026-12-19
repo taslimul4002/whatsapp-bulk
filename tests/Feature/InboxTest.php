@@ -5,7 +5,6 @@ use App\Models\Contact;
 use App\Models\ContactTag;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
-use App\Models\Workspace;
 use App\Notifications\InboxAlert;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -81,18 +80,14 @@ test('conversation filters search and scope assignments and unread state', funct
     $this->get('/inbox?status=unknown')->assertSessionHasErrors('status');
 });
 
-test('contact matches require contacts permission and accessible workspace', function () {
+test('contact matches are global and require contacts permission', function () {
     inboxAccount();
     incomingInboxMessage('one', now()->timestamp);
     $id = DB::table('inbox_conversations')->value('id');
-    $own = Workspace::factory()->create();
-    $other = Workspace::factory()->create();
-    $contact = Contact::factory()->create(['workspace_id' => $own->id, 'phone' => '+123456789', 'name' => 'Visible']);
-    Contact::factory()->create(['workspace_id' => $other->id, 'phone' => '+123456789', 'name' => 'Secret']);
-    $tag = ContactTag::factory()->create(['workspace_id' => $own->id, 'name' => 'VIP']);
+    $contact = Contact::factory()->create(['phone' => '+123456789', 'name' => 'Visible']);
+    $tag = ContactTag::factory()->create(['name' => 'VIP']);
     $contact->tags()->attach($tag);
     $user = User::factory()->create();
-    $user->workspaces()->attach($own);
     $user->permissions()->create(['permission' => 'inbox.manage']);
     $this->actingAs($user)->get("/inbox/$id")->assertInertia(fn (Assert $page) => $page->where('canViewContacts', false)->has('contactMatches', 0));
     $user->permissions()->create(['permission' => 'contacts.view']);

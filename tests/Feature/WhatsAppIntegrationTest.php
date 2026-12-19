@@ -5,7 +5,6 @@ use App\Models\Contact;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppEvent;
-use App\Models\Workspace;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
@@ -217,12 +216,9 @@ test('queued processing persists each message and status once and ignores other 
     $this->assertDatabaseHas('whatsapp_events', ['type' => 'status', 'message_id' => 'wamid.out', 'status' => 'read']);
 });
 
-test('signed opt-out messages immediately suppress the phone across workspaces', function () {
+test('signed opt-out messages immediately suppress the phone globally', function () {
     whatsappAccount();
-    $workspace = Workspace::factory()->create();
-    $otherWorkspace = Workspace::factory()->create();
-    $contact = Contact::factory()->create(['workspace_id' => $workspace->id, 'phone' => '+123456789', 'opted_in' => true]);
-    $otherContact = Contact::factory()->create(['workspace_id' => $otherWorkspace->id, 'phone' => '+123456789', 'opted_in' => true]);
+    $contact = Contact::factory()->create(['phone' => '+123456789', 'opted_in' => true]);
     Queue::fake();
     $payload = whatsappPayload();
     $payload['entry'][0]['changes'][0]['value']['messages'][0] = [
@@ -236,7 +232,6 @@ test('signed opt-out messages immediately suppress the phone across workspaces',
     sendWhatsAppWebhook($payload)->assertOk();
 
     $this->assertDatabaseHas('contacts', ['id' => $contact->id, 'opted_in' => false]);
-    $this->assertDatabaseHas('contacts', ['id' => $otherContact->id, 'opted_in' => false]);
     $this->assertDatabaseHas('contact_opt_outs', ['phone' => '+123456789', 'opted_in_at' => null]);
     Queue::assertPushed(ProcessWhatsAppWebhook::class);
 });

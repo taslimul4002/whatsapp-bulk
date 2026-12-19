@@ -1,5 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Activity, Bell, Building2, Columns3, ContactRound, GitBranch, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, Columns3, ContactRound, GitBranch, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
@@ -30,7 +30,7 @@ export default function AppLayout({ title, children }: { title: string; children
     }
     const can = (permission: string) => auth.user?.type === 'admin' || auth.permissions.includes(permission);
     const targetLocale = locale === 'en' ? 'ar' : 'en';
-    const workspaceLinks = [
+    const mainLinks = [
         { label: t('nav.dashboard'), href: '/dashboard', icon: LayoutDashboard, visible: can('dashboard.view') },
         { label: t('inbox.title'), href: '/inbox', icon: MessageCircle, visible: can('inbox.manage') },
         { label: t('notifications.title'), href: '/notifications', icon: Bell, visible: can('inbox.manage') },
@@ -41,7 +41,6 @@ export default function AppLayout({ title, children }: { title: string; children
     ];
     const managementLinks = [
         { label: t('nav.users'), href: '/users', icon: Users, visible: auth.user?.type === 'admin' },
-        { label: t('nav.workspaces'), href: '/workspaces', icon: Building2, visible: can('workspaces.view') },
         { label: t('activity.log'), href: '/activity', icon: Activity, visible: can('broadcasts.activity.view') },
         { label: t('templates.title'), href: '/templates', icon: MessageCircle, visible: auth.user?.type === 'admin' },
         { label: t('nav.translations'), href: '/translations', icon: Languages, visible: auth.user?.type === 'admin' },
@@ -105,8 +104,8 @@ export default function AppLayout({ title, children }: { title: string; children
                 </div>
                 <nav aria-label={t('nav.main_navigation')} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                     <div>
-                        <p className="px-3 pb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t('nav.workspace')}</p>
-                        <div className="flex flex-col gap-1">{renderLinks(workspaceLinks)}</div>
+                        <p className="px-3 pb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t('nav.main_navigation')}</p>
+                        <div className="flex flex-col gap-1">{renderLinks(mainLinks)}</div>
                     </div>
                     {managementLinks.some(link => link.visible) && (
                         <div className="mt-5 border-t border-border/70 pt-4">

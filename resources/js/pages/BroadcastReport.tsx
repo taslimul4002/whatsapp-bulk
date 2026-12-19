@@ -3,19 +3,19 @@ import { Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
-import type { Shared, Workspace } from '@/types';
+import type { Shared } from '@/types';
 
 type Recipient = { id: number; phone: string; status: string; attempts: number; error: string | null; message_id: string | null };
-type Props = { workspace: Workspace; broadcast: { id: number; name: string; scheduled_at: string }; counts: { status: string; total: number }[]; recipients: { data: Recipient[]; prev_page_url: string | null; next_page_url: string | null } };
+type Props = { broadcast: { id: number; name: string; scheduled_at: string }; counts: { status: string; total: number }[]; recipients: { data: Recipient[]; prev_page_url: string | null; next_page_url: string | null } };
 
-export default function BroadcastReport({ workspace, broadcast, counts, recipients }: Props) {
+export default function BroadcastReport({ broadcast, counts, recipients }: Props) {
     const t = useTranslation();
     const { auth } = usePage<Shared>().props;
     usePoll(10000);
-    const base = `/workspaces/${workspace.id}/broadcasts/${broadcast.id}`;
+    const base = `/broadcasts/${broadcast.id}`;
     return <AppLayout title={broadcast.name}>
         <h1 className="text-2xl font-semibold">{broadcast.name}</h1>
-        <Link href={`/workspaces/${workspace.id}/broadcasts`} className="text-primary underline">{t('broadcasts.title')}</Link>
+        <Link href="/broadcasts" className="text-primary underline">{t('broadcasts.title')}</Link>
         <Panel title={t('broadcasts.report')}>
             <p>{t('broadcasts.schedule')}: {broadcast.scheduled_at}</p>
             <div className="flex flex-wrap gap-4">{counts.map(item => <span key={item.status}>{t(`broadcasts.status_${item.status}`)}: {item.total}</span>)}</div>

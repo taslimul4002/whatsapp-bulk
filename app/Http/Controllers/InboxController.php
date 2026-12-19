@@ -66,13 +66,10 @@ class InboxController extends Controller
         }
         $contacts = collect();
         if ($selected && $request->user()->hasPermission(Permissions::Contacts)) {
-            $query = Contact::query()->join('workspaces', 'workspaces.id', '=', 'contacts.workspace_id')
+            $query = Contact::query()
                 ->where('contacts.phone', '+'.$selected->customer_phone)
-                ->with(['tags:id,name'])->orderBy('workspaces.name')->orderBy('contacts.id');
-            if (! $request->user()->isAdmin()) {
-                $query->whereIn('contacts.workspace_id', $request->user()->workspaces()->select('workspaces.id'));
-            }
-            $contacts = $query->limit(20)->get(['contacts.id', 'contacts.workspace_id', 'contacts.name', 'contacts.phone', 'contacts.email', 'contacts.company', 'workspaces.name as workspace_name']);
+                ->with(['tags:id,name'])->orderBy('contacts.id');
+            $contacts = $query->limit(20)->get(['contacts.id', 'contacts.name', 'contacts.phone', 'contacts.email', 'contacts.company']);
         }
 
         return Inertia::render('Inbox', [

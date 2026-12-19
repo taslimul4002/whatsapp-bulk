@@ -1,19 +1,18 @@
-import { Link, router, useForm, usePoll } from '@inertiajs/react';
+import { Link, useForm, usePoll } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
-import type { Workspace } from '@/types';
 
 type Classification = { id: number; name: string };
 type Component = { type: string; format?: string; text?: string };
 type Template = { id: number; name: string; language: string; components: Component[] };
 type Broadcast = { id: number; name: string; template_name: string; template_language: string; scheduled_at: string; recipient_counts: Record<string, number>; recipient_total: number; delivery_rate: number | null; read_rate: number | null; overview_status: string };
 type EligibleContact = { id: number; groups: { id: number }[]; tags: { id: number }[] };
-type Props = { workspaces: Workspace[]; workspace: Workspace | null; groups: Classification[]; tags: Classification[]; templates: Template[]; broadcasts: { data: Broadcast[]; prev_page_url: string | null; next_page_url: string | null } | null; eligibleContacts: EligibleContact[] };
+type Props = { groups: Classification[]; tags: Classification[]; templates: Template[]; broadcasts: { data: Broadcast[]; prev_page_url: string | null; next_page_url: string | null }; eligibleContacts: EligibleContact[] };
 
-function Wizard({ workspace, groups, tags, templates, eligibleContacts }: { workspace: Workspace; groups: Classification[]; tags: Classification[]; templates: Template[]; eligibleContacts: EligibleContact[] }) {
+function Wizard({ groups, tags, templates, eligibleContacts }: { groups: Classification[]; tags: Classification[]; templates: Template[]; eligibleContacts: EligibleContact[] }) {
     const t = useTranslation();
     const [step, setStep] = useState(0);
     const form = useForm({ request_id: crypto.randomUUID(), name: '', template_id: '', audience: 'all', classification_ids: [] as number[], mapping: [] as string[], scheduled_at: '' });
@@ -28,7 +27,7 @@ function Wizard({ workspace, groups, tags, templates, eligibleContacts }: { work
     function submit(event: FormEvent) {
         event.preventDefault();
         form.transform(data => ({ ...data, scheduled_at: data.scheduled_at ? new Date(data.scheduled_at).toISOString() : null }));
-        form.post(`/workspaces/${workspace.id}/broadcasts`);
+        form.post('/broadcasts');
     }
     return <Panel title={t('broadcasts.create')}>
         <form onSubmit={submit} className="flex flex-col gap-4">
@@ -64,21 +63,18 @@ function Wizard({ workspace, groups, tags, templates, eligibleContacts }: { work
     </Panel>;
 }
 
-export default function Broadcasts({ workspaces, workspace, groups, tags, templates, broadcasts, eligibleContacts }: Props) {
+export default function Broadcasts({ groups, tags, templates, broadcasts, eligibleContacts }: Props) {
     const t = useTranslation();
     usePoll(10000, { only: ['broadcasts'] });
     const statuses = ['pending', 'sending', 'sent', 'delivered', 'read', 'failed', 'review'];
     return <AppLayout title={t('broadcasts.title')}>
         <h1 className="text-2xl font-semibold">{t('broadcasts.title')}</h1>
-        <Field label={t('contacts.workspace')}><select className="h-10 rounded-lg border border-border bg-card px-3" value={workspace?.id ?? ''} onChange={event => router.visit(event.target.value ? `/workspaces/${event.target.value}/broadcasts` : '/broadcasts')}>
-            <option value="">{t('contacts.select_workspace')}</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></Field>
-        {workspace && <><Wizard key={workspace.id} workspace={workspace} groups={groups} tags={tags} templates={templates} eligibleContacts={eligibleContacts} /><Panel title={t('broadcasts.title')}>
+        <Wizard groups={groups} tags={tags} templates={templates} eligibleContacts={eligibleContacts} /><Panel title={t('broadcasts.title')}>
             <p className="text-sm text-muted-foreground">{t('broadcasts.rates_help')}</p>
             {broadcasts?.data.length === 0 && <p>{t('broadcasts.empty')}</p>}
             <ul className="divide-y divide-border">{broadcasts?.data.map(item => <li key={item.id} className="flex flex-col gap-2 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link className="font-medium text-primary underline" href={`/workspaces/${workspace.id}/broadcasts/${item.id}`}>{item.name}</Link>
+                    <Link className="font-medium text-primary underline" href={`/broadcasts/${item.id}`}>{item.name}</Link>
                     <span className="rounded-full bg-muted px-3 py-1 text-sm">{t(`broadcasts.overview_${item.overview_status}`)}</span>
                 </div>
                 <p className="text-sm text-muted-foreground">{item.template_name} ({item.template_language}) · {t('broadcasts.scheduled_for')}: {item.scheduled_at}</p>
@@ -92,6 +88,6 @@ export default function Broadcasts({ workspaces, workspace, groups, tags, templa
                 </div>
             </li>)}</ul>
             <div className="flex gap-2">{broadcasts?.prev_page_url && <Link href={broadcasts.prev_page_url}>{t('billing.previous')}</Link>}{broadcasts?.next_page_url && <Link href={broadcasts.next_page_url}>{t('billing.next')}</Link>}</div>
-        </Panel></>}
+        </Panel>
     </AppLayout>;
 }

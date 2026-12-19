@@ -3,10 +3,10 @@
 use App\Jobs\ProcessWhatsAppWebhook;
 use App\Jobs\SendBroadcastRecipient;
 use App\Models\Contact;
+use App\Models\ContactGroup;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
-use App\Models\Workspace;
 use App\Support\BillingService;
 use App\Support\BroadcastService;
 use App\Support\Permissions;
@@ -21,7 +21,6 @@ uses(RefreshDatabase::class);
 function broadcastFixture(int $credits = 2): array
 {
     $admin = User::factory()->create(['type' => 'admin']);
-    $workspace = Workspace::factory()->create();
     $account = new WhatsAppAccount;
     $account->id = 1;
     $account->forceFill(['business_account_id' => '123', 'phone_number_id' => '456', 'api_version' => 'v22.0',
@@ -29,36 +28,36 @@ function broadcastFixture(int $credits = 2): array
     $template = WhatsAppTemplate::factory()->create(['status' => 'APPROVED', 'components' => [['type' => 'BODY', 'text' => 'Hello {{1}}']]]);
     $plan = DB::table('billing_plans')->insertGetId(['name' => 'Test', 'price_cents' => 100, 'credits' => $credits, 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
     $purchase = DB::table('billing_purchases')->insertGetId([
-        'workspace_id' => $workspace->id, 'plan_id' => $plan, 'plan_name' => 'Test', 'price_cents' => 100,
+        'plan_id' => $plan, 'plan_name' => 'Test', 'price_cents' => 100,
         'credits' => $credits, 'status' => 'paid', 'request_id' => (string) Str::uuid(), 'capture_request_id' => (string) Str::uuid(),
         'paypal_capture_id' => 'capture', 'created_at' => now(), 'updated_at' => now(),
     ]);
-    DB::table('credit_ledger')->insert(['workspace_id' => $workspace->id, 'purchase_id' => $purchase, 'type' => 'purchase', 'idempotency_key' => 'purchase:'.$purchase, 'credits' => $credits, 'created_at' => now()]);
+    DB::table('credit_ledger')->insert(['purchase_id' => $purchase, 'type' => 'purchase', 'idempotency_key' => 'purchase:'.$purchase, 'credits' => $credits, 'created_at' => now()]);
     $data = ['request_id' => (string) Str::uuid(), 'name' => 'News', 'template_id' => $template->id, 'audience' => 'all',
         'classification_ids' => [], 'mapping' => ['name'], 'scheduled_at' => null];
 
-    return [$admin, $workspace, $purchase, $data];
+    return [$admin, $purchase, $data];
 }
 
-test('broadcasts require permission and workspace membership', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+test('broadcasts require the broadcasts permission', function () {
+    [$admin, $purchase, $data] = broadcastFixture();
     $user = User::factory()->create();
     $this->get('/broadcasts')->assertRedirect('/login');
-    $this->actingAs($user)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertForbidden();
+    $this->actingAs($user)->post('/broadcasts', $data)->assertForbidden();
     $user->permissions()->create(['permission' => 'broadcasts.manage']);
-    $this->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertNotFound();
+    $this->post('/broadcasts', $data)->assertSessionHasErrors('audience');
     $this->assertDatabaseCount('broadcasts', 0);
 });
 
-test('broadcast overview reports current recipient outcomes and refreshes without exposing other workspaces', function () {
+test('broadcast overview reports current recipient outcomes and refreshes globally', function () {
     $this->freezeTime();
-    [$admin, $workspace, $purchase, $data] = broadcastFixture(7);
-    Contact::factory()->count(7)->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    [$admin, $purchase, $data] = broadcastFixture(7);
+    Contact::factory()->count(7)->create(['opted_in' => true]);
     $data['scheduled_at'] = now()->addHour()->toIso8601String();
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $broadcast = DB::table('broadcasts')->first();
     $recipients = DB::table('broadcast_recipients')->orderBy('id')->get();
-    $this->get("/workspaces/{$workspace->id}/broadcasts")->assertInertia(fn ($page) => $page
+    $this->get('/broadcasts')->assertInertia(fn ($page) => $page
         ->where('broadcasts.data.0.delivery_rate', 0)
         ->where('broadcasts.data.0.read_rate', 0)
         ->where('broadcasts.data.0.overview_status', 'scheduled'));
@@ -66,14 +65,7 @@ test('broadcast overview reports current recipient outcomes and refreshes withou
         DB::table('broadcast_recipients')->where('id', $recipients[$index]->id)->update(['status' => $status]);
     }
 
-    $otherWorkspace = Workspace::factory()->create();
-    $other = (array) $broadcast;
-    unset($other['id']);
-    $other['workspace_id'] = $otherWorkspace->id;
-    $other['request_id'] = (string) Str::uuid();
-    DB::table('broadcasts')->insert($other);
-
-    $url = "/workspaces/{$workspace->id}/broadcasts";
+    $url = '/broadcasts';
     $this->get($url)->assertOk()->assertInertia(fn ($page) => $page
         ->has('broadcasts.data', 1)
         ->where('broadcasts.data.0.recipient_total', 7)
@@ -102,9 +94,9 @@ test('broadcast overview reports current recipient outcomes and refreshes withou
 });
 
 test('broadcast overview handles a campaign with no recipients', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $broadcast = (array) DB::table('broadcasts')->first();
     unset($broadcast['id']);
     for ($i = 0; $i < 50; $i++) {
@@ -112,23 +104,23 @@ test('broadcast overview handles a campaign with no recipients', function () {
         DB::table('broadcasts')->insert($broadcast);
     }
 
-    $this->get("/workspaces/{$workspace->id}/broadcasts")->assertInertia(fn ($page) => $page
+    $this->get('/broadcasts')->assertInertia(fn ($page) => $page
         ->has('broadcasts.data', 50)
         ->where('broadcasts.data.0.recipient_total', 0)
         ->where('broadcasts.data.0.delivery_rate', null)
         ->where('broadcasts.data.0.read_rate', null)
         ->where('broadcasts.data.0.overview_status', 'empty'));
-    $this->get("/workspaces/{$workspace->id}/broadcasts?page=2")->assertInertia(fn ($page) => $page
+    $this->get('/broadcasts?page=2')->assertInertia(fn ($page) => $page
         ->has('broadcasts.data', 1)
         ->where('broadcasts.data.0.recipient_total', 1)
         ->where('broadcasts.data.0.recipient_counts.pending', 1));
 });
 
-test('broadcast activity requires permission and is workspace scoped', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+test('broadcast activity requires permission and is global', function () {
+    [$admin, $purchase, $data] = broadcastFixture();
     $secondAdmin = User::factory()->create(['type' => 'admin']);
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     $this->assertDatabaseHas('broadcast_activities', ['broadcast_id' => $recipient->broadcast_id, 'event' => 'created', 'actor_id' => $admin->id]);
     app(BroadcastService::class)->fail($recipient->id, 'Failure');
@@ -148,10 +140,8 @@ test('broadcast activity requires permission and is workspace scoped', function 
     $user = User::factory()->create();
     $this->actingAs($user)->get('/activity')->assertForbidden();
 
-    $otherWorkspace = Workspace::factory()->create();
     $otherBroadcast = (array) DB::table('broadcasts')->where('id', $recipient->broadcast_id)->first();
     unset($otherBroadcast['id']);
-    $otherBroadcast['workspace_id'] = $otherWorkspace->id;
     $otherBroadcast['request_id'] = (string) Str::uuid();
     $otherBroadcast['name'] = 'Private campaign';
     $otherBroadcastId = DB::table('broadcasts')->insertGetId($otherBroadcast);
@@ -161,15 +151,12 @@ test('broadcast activity requires permission and is workspace scoped', function 
         'created_at' => now(),
     ]);
     $user->permissions()->create(['permission' => Permissions::BroadcastActivity]);
-    $user->workspaces()->attach($workspace->id);
     $this->actingAs($user)->get('/activity')->assertOk()->assertInertia(fn ($page) => $page
         ->where('canViewBroadcasts', false)
-        ->has('activities.data', 2)
-        ->has('notifications.data', 0)
-        ->where('activities.data.0.broadcast_name', 'News')
-        ->where('activities.data.1.broadcast_name', 'News'));
+        ->has('activities.data', 3)
+        ->has('notifications.data', 0));
 
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
     $this->assertDatabaseHas('broadcast_activities', ['recipient_id' => $recipient->id, 'from_status' => 'failed', 'to_status' => 'pending', 'actor_id' => $admin->id]);
     Queue::fake();
     $this->artisan('broadcasts:dispatch')->assertSuccessful();
@@ -191,7 +178,6 @@ test('broadcast activity permission is available to assign in user management', 
         'password_confirmation' => 'ValidPassword1!',
         'type' => 'user',
         'permissions' => [Permissions::BroadcastActivity],
-        'workspaces' => [],
     ])->assertSessionHasNoErrors();
 
     $user = User::query()->where('email', 'activity-viewer@example.com')->firstOrFail();
@@ -217,9 +203,9 @@ test('inbox notifications and broadcast activity use separate permissions', func
 });
 
 test('completion waits for all recipients including uncertain sends and records send transitions', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->count(2)->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->count(2)->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipients = DB::table('broadcast_recipients')->orderBy('id')->get();
     Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.activity']]])]);
     (new SendBroadcastRecipient($recipients[0]->id))->handle(app(BroadcastService::class));
@@ -236,38 +222,37 @@ test('completion waits for all recipients including uncertain sends and records 
     expect($admin->notifications()->count())->toBe(1);
 });
 
-test('administrator dashboard and csv report include workspace recipient statuses', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+test('administrator dashboard and csv report include global recipient statuses', function () {
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
 
     $this->get('/dashboard')->assertOk()->assertInertia(fn ($page) => $page
-        ->where('workspaces.0.id', $workspace->id)
-        ->where('workspaces.0.broadcasts', 1)
+        ->where('broadcastCount', 1)
         ->where('statuses.0.status', 'pending')
         ->where('statuses.0.total', 1));
     $this->get('/dashboard/recipients.csv')->assertOk()
-        ->assertStreamedContent("workspace_id,broadcast_id,recipient_id,status\n{$workspace->id},{$recipient->broadcast_id},{$recipient->id},pending\n");
+        ->assertStreamedContent("broadcast_id,recipient_id,status\n{$recipient->broadcast_id},{$recipient->id},pending\n");
 });
 
 test('global dashboard reporting is unavailable to non administrators', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    [$admin, $purchase, $data] = broadcastFixture();
     $user = User::factory()->create();
     $user->permissions()->create(['permission' => 'dashboard.view']);
     $this->actingAs($user)->get('/dashboard')->assertOk()->assertInertia(fn ($page) => $page
-        ->where('workspaces', [])->where('statuses', []));
+        ->where('broadcastCount', 0)->where('statuses', []));
     $this->get('/dashboard/recipients.csv')->assertForbidden();
     auth()->logout();
     $this->get('/dashboard/recipients.csv')->assertRedirect('/login');
 });
 
 test('creation reserves one credit per opted-in recipient and is idempotent', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true, 'name' => 'Alice']);
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => false]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
-    $this->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true, 'name' => 'Alice']);
+    Contact::factory()->create(['opted_in' => false]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
+    $this->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $this->assertDatabaseCount('broadcasts', 1);
     $this->assertDatabaseCount('broadcast_recipients', 1);
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
@@ -275,17 +260,17 @@ test('creation reserves one credit per opted-in recipient and is idempotent', fu
 });
 
 test('insufficient credits roll back the broadcast', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture(1);
-    Contact::factory()->count(2)->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasErrors('audience');
+    [$admin, $purchase, $data] = broadcastFixture(1);
+    Contact::factory()->count(2)->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasErrors('audience');
     $this->assertDatabaseCount('broadcasts', 0);
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
 });
 
 test('duplicate jobs send once and a failed delivery refunds once', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.1']]])]);
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
@@ -295,15 +280,15 @@ test('duplicate jobs send once and a failed delivery refunds once', function () 
     app(BroadcastService::class)->fail($recipient->id, 'Rejected');
     app(BroadcastService::class)->fail($recipient->id, 'Rejected');
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
-    $this->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
-    $this->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
+    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
+    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
 });
 
 test('uncertain send outcomes are held without retrying or refunding', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake(['*' => Http::failedConnection()]);
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
@@ -311,13 +296,13 @@ test('uncertain send outcomes are held without retrying or refunding', function 
     Http::assertSentCount(1);
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'review']);
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
-    $this->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
+    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
 });
 
 test('the account limit prevents more than sixty attempts in a rolling minute', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->count(2)->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->count(2)->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipients = DB::table('broadcast_recipients')->orderBy('id')->get();
     for ($i = 0; $i < 59; $i++) {
         DB::table('broadcast_send_attempts')->insert(['phone_number_id' => '456', 'created_at' => now()]);
@@ -331,9 +316,9 @@ test('the account limit prevents more than sixty attempts in a rolling minute', 
 });
 
 test('reserved credits remain reserved across expiry and cannot be refunded as a purchase', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $this->post("/settings/billing/purchases/{$purchase}/refund")->assertStatus(409);
     DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
     app(BillingService::class)->expire($purchase);
@@ -341,18 +326,18 @@ test('reserved credits remain reserved across expiry and cannot be refunded as a
     app(BroadcastService::class)->fail($recipient->id, 'Failed');
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(0);
     $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 1]);
-    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balances.0.credits', 1));
-    $this->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
+    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', 1));
+    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
     $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 0]);
     app(BroadcastService::class)->fail($recipient->id, 'Failed again');
     $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 1]);
 });
 
 test('scheduled recipients are not sent early and opted out recipients are refunded', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    $contact = Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    [$admin, $purchase, $data] = broadcastFixture();
+    $contact = Contact::factory()->create(['opted_in' => true]);
     $data['scheduled_at'] = now()->addHour()->toIso8601String();
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake();
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
@@ -365,9 +350,9 @@ test('scheduled recipients are not sent early and opted out recipients are refun
 });
 
 test('failed webhook delivery is refunded and later delivery reverses the refund only once', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.2']]])]);
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
@@ -385,17 +370,16 @@ test('failed webhook delivery is refunded and later delivery reverses the refund
 });
 
 test('review resolution requires an administrator and a waiting period', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake(['*' => Http::failedConnection()]);
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
-    $url = "/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/resolve";
+    $url = "/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/resolve";
     $this->post($url, ['outcome' => 'failed'])->assertSessionHasErrors('outcome');
     $user = User::factory()->create();
     $user->permissions()->create(['permission' => 'broadcasts.manage']);
-    $user->workspaces()->attach($workspace);
     $this->actingAs($user)->post($url, ['outcome' => 'failed'])->assertForbidden();
     $this->travel(3)->minutes();
     $this->actingAs($admin)->post($url, ['outcome' => 'failed'])->assertSessionHasNoErrors();
@@ -403,32 +387,30 @@ test('review resolution requires an administrator and a waiting period', functio
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
-test('audiences are scoped to workspace groups and only opted-in contacts', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture(3);
-    $otherWorkspace = Workspace::factory()->create();
-    $group = $workspace->contactGroups()->create(['name' => 'Selected']);
-    $foreign = $otherWorkspace->contactGroups()->create(['name' => 'Other']);
-    $selected = Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+test('group audiences are global and include only opted-in contacts', function () {
+    [$admin, $purchase, $data] = broadcastFixture(3);
+    $group = ContactGroup::query()->create(['name' => 'Selected']);
+    $selected = Contact::factory()->create(['opted_in' => true]);
     $selected->groups()->attach($group);
-    $optedOut = Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => false]);
+    $optedOut = Contact::factory()->create(['opted_in' => false]);
     $optedOut->groups()->attach($group);
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    Contact::factory()->create(['opted_in' => true]);
     $data['audience'] = 'groups';
-    $data['classification_ids'] = [$foreign->id];
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasErrors('classification_ids');
+    $data['classification_ids'] = [999999];
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasErrors('classification_ids');
     $data['classification_ids'] = [$group->id];
-    $this->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $this->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $this->assertDatabaseCount('broadcast_recipients', 1);
     $this->assertDatabaseHas('broadcast_recipients', ['contact_id' => $selected->id]);
-    $this->get("/workspaces/{$workspace->id}/broadcasts")->assertOk()
+    $this->get('/broadcasts')->assertOk()
         ->assertInertia(fn ($page) => $page->component('Broadcasts')->has('eligibleContacts', 2));
 });
 
 test('scheduler dispatches only due recipients and webhook events update reports', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
     $data['scheduled_at'] = now()->addHour()->toIso8601String();
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Queue::fake();
     $this->artisan('broadcasts:dispatch')->assertSuccessful();
@@ -443,14 +425,14 @@ test('scheduler dispatches only due recipients and webhook events update reports
     ]]]]]];
     (new ProcessWhatsAppWebhook($payload, '123', '456'))->handle();
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'read']);
-    $this->get("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}")->assertOk()
+    $this->get("/broadcasts/{$recipient->broadcast_id}")->assertOk()
         ->assertInertia(fn ($page) => $page->component('BroadcastReport')->where('recipients.data.0.status', 'read'));
 });
 
 test('rate limit responses are delayed and retried at most three times', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake(['*' => Http::response(['error' => 'rate limit'], 429)]);
     $job = new SendBroadcastRecipient($recipient->id);
@@ -467,14 +449,14 @@ test('rate limit responses are delayed and retried at most three times', functio
 });
 
 test('a late response from an earlier attempt cannot fail a newer reservation', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
-    Http::fake(function () use ($recipient, $workspace) {
+    Http::fake(function () use ($recipient) {
         DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['status' => 'review']);
         app(BroadcastService::class)->fail($recipient->id, 'Confirmed not sent');
-        app(BroadcastService::class)->retry($workspace, $recipient->id);
+        app(BroadcastService::class)->retry($recipient->id);
         DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['status' => 'sending', 'attempts' => 1]);
 
         return Http::response(['error' => 'rejected'], 400);
@@ -485,9 +467,9 @@ test('a late response from an earlier attempt cannot fail a newer reservation', 
 });
 
 test('interrupted sending is marked for review rather than resent', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['status' => 'sending', 'attempted_at' => now()->subMinutes(3)]);
     Queue::fake();
@@ -498,9 +480,9 @@ test('interrupted sending is marked for review rather than resent', function () 
 });
 
 test('queue worker marks an unexpected send exception for review without refunding or resending', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['components' => 'not-json']);
     config(['queue.default' => 'database']);
@@ -521,9 +503,9 @@ test('queue worker marks an unexpected send exception for review without refundi
 });
 
 test('external purchase refunds stop pending sends and do not restore spendable credits', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     app(BillingService::class)->recordRefund($purchase, 'external-refund', 100, true);
     Http::fake();
@@ -535,9 +517,9 @@ test('external purchase refunds stop pending sends and do not restore spendable 
 });
 
 test('active global opt-outs block sends even if a contact is incorrectly still opted in', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
-    $contact = Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture();
+    $contact = Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     DB::table('contact_opt_outs')->insert([
         'phone' => $contact->phone, 'opted_out_at' => now(), 'opted_in_at' => null,
@@ -553,11 +535,11 @@ test('active global opt-outs block sends even if a contact is incorrectly still 
 });
 
 test('a template without variables is sent without an empty components array', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture();
+    [$admin, $purchase, $data] = broadcastFixture();
     WhatsAppTemplate::query()->whereKey($data['template_id'])->update(['components' => [['type' => 'BODY', 'text' => 'Hello']]]);
     $data['mapping'] = [];
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.static']]])]);
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
@@ -565,16 +547,16 @@ test('a template without variables is sent without an empty components array', f
 });
 
 test('a late delivery reverses an expired refund even if its credit was reused', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture(1);
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture(1);
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.late']]])]);
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
     DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
     app(BroadcastService::class)->fail($recipient->id, 'Delivery failed');
     $data['request_id'] = (string) Str::uuid();
-    $this->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $this->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 0]);
     DB::table('whatsapp_events')->insert([
         'event_key' => str_repeat('c', 64), 'business_account_id' => '123', 'phone_number_id' => '456',
@@ -585,32 +567,32 @@ test('a late delivery reverses an expired refund even if its credit was reused',
     app(BroadcastService::class)->reconcile('wamid.late', '456');
     $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => -1]);
     $data['request_id'] = (string) Str::uuid();
-    $this->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasErrors('audience');
+    $this->post('/broadcasts', $data)->assertSessionHasErrors('audience');
     app(BillingService::class)->recordRefund($purchase, 'late-external-refund', 100, true);
-    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balances.0.credits', -1));
+    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', -1));
 });
 
 test('external payment refunds revoke reusable expired credits', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture(1);
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture(1);
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
     DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
     app(BroadcastService::class)->fail($recipient->id, 'Failed');
     app(BillingService::class)->recordRefund($purchase, 'expired-external-refund', 100, true);
-    $this->post("/workspaces/{$workspace->id}/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
-    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->has('balances', 0));
+    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
+    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', 0));
 });
 
 test('a reused credit is charged once if a failed delivery is later confirmed', function () {
-    [$admin, $workspace, $purchase, $data] = broadcastFixture(1);
-    Contact::factory()->create(['workspace_id' => $workspace->id, 'opted_in' => true]);
-    $this->actingAs($admin)->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    [$admin, $purchase, $data] = broadcastFixture(1);
+    Contact::factory()->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $original = DB::table('broadcast_recipients')->first();
     DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
     app(BroadcastService::class)->fail($original->id, 'Failed');
     $data['request_id'] = (string) Str::uuid();
-    $this->post("/workspaces/{$workspace->id}/broadcasts", $data)->assertSessionHasNoErrors();
+    $this->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $next = DB::table('broadcast_recipients')->where('id', '!=', $original->id)->first();
     Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.reused']]])]);
     (new SendBroadcastRecipient($next->id))->handle(app(BroadcastService::class));

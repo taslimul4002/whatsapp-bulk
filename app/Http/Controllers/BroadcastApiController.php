@@ -21,7 +21,7 @@ class BroadcastApiController extends Controller
         $this->authorizeToken($request);
 
         return response()->json(DB::table('broadcasts')->orderByDesc('id')
-            ->paginate(50, ['id', 'workspace_id', 'name', 'template_name', 'template_language', 'scheduled_at', 'created_at']))
+            ->paginate(50, ['id', 'name', 'template_name', 'template_language', 'scheduled_at', 'created_at']))
             ->header('Cache-Control', 'no-store');
     }
 
@@ -29,7 +29,7 @@ class BroadcastApiController extends Controller
     {
         $this->authorizeToken($request);
         $record = DB::table('broadcasts')->where('id', $broadcast)
-            ->first(['id', 'workspace_id', 'name', 'template_name', 'template_language', 'scheduled_at', 'created_at']);
+            ->first(['id', 'name', 'template_name', 'template_language', 'scheduled_at', 'created_at']);
         abort_unless($record, 404);
 
         return response()->json([

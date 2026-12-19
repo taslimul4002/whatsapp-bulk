@@ -25,8 +25,6 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\WhatsAppSettingsController;
 use App\Http\Controllers\WhatsAppTemplateController;
 use App\Http\Controllers\WhatsAppWebhookController;
-use App\Http\Controllers\WorkspaceController;
-use App\Http\Middleware\EnsureWorkspaceAccess;
 use App\Support\Permissions;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -61,8 +59,6 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
     Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
-    Route::get('/workspaces', [WorkspaceController::class, 'index'])->middleware('permission:'.Permissions::Workspaces)->name('workspaces.index');
-    Route::post('/workspaces', [WorkspaceController::class, 'store'])->name('workspaces.store');
     Route::get('/contacts', [ContactController::class, 'index'])->middleware('permission:'.Permissions::Contacts)->name('contacts.index');
     Route::get('/pipelines', [PipelineController::class, 'index'])->middleware('permission:'.Permissions::Pipelines)->name('pipelines.index');
     Route::get('/broadcasts', [BroadcastController::class, 'index'])->middleware('permission:'.Permissions::Broadcasts)->name('broadcasts.index');
@@ -91,16 +87,14 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/{conversation}/notes', [InboxController::class, 'note'])->whereNumber('conversation')->name('inbox.notes');
         Route::post('/{conversation}/messages', [InboxController::class, 'send'])->whereNumber('conversation')->name('inbox.send');
     });
-    Route::prefix('/workspaces/{workspace}/broadcasts')->middleware(['permission:'.Permissions::Broadcasts, EnsureWorkspaceAccess::class])->group(function (): void {
-        Route::get('/', [BroadcastController::class, 'index'])->name('broadcasts.workspace');
+    Route::prefix('/broadcasts')->middleware('permission:'.Permissions::Broadcasts)->group(function (): void {
         Route::post('/', [BroadcastController::class, 'store'])->name('broadcasts.store');
         Route::get('/{broadcast}', [BroadcastController::class, 'show'])->whereNumber('broadcast')->name('broadcasts.show');
         Route::post('/{broadcast}/recipients/{recipient}/retry', [BroadcastController::class, 'retry'])->whereNumber(['broadcast', 'recipient'])->name('broadcasts.retry');
         Route::post('/{broadcast}/recipients/{recipient}/resolve', [BroadcastController::class, 'resolve'])->whereNumber(['broadcast', 'recipient'])->name('broadcasts.resolve');
     });
 
-    Route::prefix('/workspaces/{workspace}/contacts')->middleware(['permission:'.Permissions::Contacts, EnsureWorkspaceAccess::class])->group(function (): void {
-        Route::get('/', [ContactController::class, 'show'])->name('contacts.workspace');
+    Route::prefix('/contacts')->middleware('permission:'.Permissions::Contacts)->group(function (): void {
         Route::post('/', [ContactController::class, 'store'])->name('contacts.store');
         Route::post('/import', [ContactTransferController::class, 'import'])->name('contacts.import');
         Route::get('/export/{format}', [ContactTransferController::class, 'export'])->name('contacts.export');
@@ -119,8 +113,7 @@ Route::middleware('auth')->group(function (): void {
         Route::delete('/{contact}', [ContactController::class, 'destroy'])->whereNumber('contact')->name('contacts.destroy');
     });
 
-    Route::prefix('/workspaces/{workspace}/pipelines')->middleware(['permission:'.Permissions::Pipelines, EnsureWorkspaceAccess::class])->group(function (): void {
-        Route::get('/', [PipelineController::class, 'show'])->name('pipelines.workspace');
+    Route::prefix('/pipelines')->middleware('permission:'.Permissions::Pipelines)->group(function (): void {
         Route::post('/', [PipelineController::class, 'store'])->name('pipelines.store');
         Route::put('/{pipeline}', [PipelineController::class, 'update'])->whereNumber('pipeline')->name('pipelines.update');
         Route::delete('/{pipeline}', [PipelineController::class, 'destroy'])->whereNumber('pipeline')->name('pipelines.destroy');

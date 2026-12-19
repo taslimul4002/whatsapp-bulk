@@ -4,14 +4,14 @@ import { Field, Input, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
-import type { Shared, Workspace } from '@/types';
+import type { Shared } from '@/types';
 
 type Pipeline = { id: number; name: string };
 type Stage = { id: number; name: string; position: number; outcome: 'open' | 'won' | 'lost' };
 type Contact = { id: number; name: string; phone: string };
 type Deal = { id: number; title: string; stage_id: number; value: string; currency: string; description: string | null; contact_id?: number | null; contact: Contact | null; conversations: { id: number }[] };
 type Props = {
-    workspaces: Workspace[]; workspace: Workspace | null; pipelines: Pipeline[]; pipeline: Pipeline | null;
+    pipelines: Pipeline[]; pipeline: Pipeline | null;
     stages: Stage[]; deals: Deal[]; contacts: Contact[]; canViewContacts: boolean;
     analytics: { outcome: Stage['outcome']; currency: string; deal_count: number; total_value: string }[];
 };
@@ -89,12 +89,12 @@ function DealForm({ base, stages, contacts, canViewContacts, deal, onCancel }: {
     </form>;
 }
 
-export default function Pipelines({ workspaces, workspace, pipelines, pipeline, stages, deals, contacts, canViewContacts, analytics }: Props) {
+export default function Pipelines({ pipelines, pipeline, stages, deals, contacts, canViewContacts, analytics }: Props) {
     const t = useTranslation();
     const errors = usePage().props.errors;
     const [editing, setEditing] = useState<Deal | null>(null);
     const [dragging, setDragging] = useState<number | null>(null);
-    const base = workspace ? `/workspaces/${workspace.id}/pipelines` : '';
+    const base = '/pipelines';
     const pipelineBase = pipeline ? `${base}/${pipeline.id}` : '';
     function move(deal: number, stage: number) {
         router.patch(`${pipelineBase}/deals/${deal}/stage`, { stage_id: stage }, { preserveScroll: true });
@@ -102,11 +102,8 @@ export default function Pipelines({ workspaces, workspace, pipelines, pipeline, 
     return <AppLayout title={t('pipelines.title')}>
         <h1 className="text-2xl font-semibold">{t('pipelines.title')}</h1>
         {Object.values(errors).map((error, index) => <p role="alert" key={index} className="text-sm text-red-600">{t(error)}</p>)}
-        <Field label={t('contacts.workspace')}><select className={selectClass} value={workspace?.id ?? ''} onChange={event => { setEditing(null); router.visit(event.target.value ? `/workspaces/${event.target.value}/pipelines` : '/pipelines'); }}>
-            <option value="">{t('contacts.select_workspace')}</option>{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></Field>
-        {workspace && <>
-            <Panel title={t('pipelines.create_pipeline')}><PipelineForm key={workspace.id} base={base} /></Panel>
+        <>
+            <Panel title={t('pipelines.create_pipeline')}><PipelineForm key="new-pipeline" base={base} /></Panel>
             {pipelines.length === 0 && <p className="text-sm text-muted-foreground">{t('pipelines.no_pipelines')}</p>}
             {pipelines.length > 0 && <Field label={t('pipelines.pipeline')}><select className={selectClass} value={pipeline?.id ?? ''} onChange={event => { setEditing(null); router.visit(`${base}?pipeline=${event.target.value}`); }}>
                 {pipelines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -130,7 +127,7 @@ export default function Pipelines({ workspaces, workspace, pipelines, pipeline, 
                                 {deals.filter(deal => deal.stage_id === stage.id).map(deal => <article key={deal.id} draggable onDragStart={() => setDragging(deal.id)} onDragEnd={() => setDragging(null)} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
                                     <div><h4 className="font-medium">{deal.title}</h4><p className="text-sm">{deal.value} {deal.currency}</p></div>
                                     {deal.description && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{deal.description}</p>}
-                                    {deal.contact && <Link className="text-sm underline" href={`/workspaces/${workspace.id}/contacts/${deal.contact.id}/profile`}>{deal.contact.name}</Link>}
+                                    {deal.contact && <Link className="text-sm underline" href={`/contacts/${deal.contact.id}/profile`}>{deal.contact.name}</Link>}
                                     {deal.conversations.map(conversation => <Link key={conversation.id} className="text-sm underline" href={`/inbox/${conversation.id}`}>{t('pipelines.conversation')} #{conversation.id}</Link>)}
                                     <Field label={t('pipelines.stage')}><select className={selectClass} value={deal.stage_id} onChange={event => move(deal.id, Number(event.target.value))}>{stages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
                                     <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setEditing(deal)}>{t('contacts.edit')}</Button><Button type="button" variant="outline" onClick={() => { if (confirm(t('pipelines.confirm_deal_delete'))) router.delete(`${pipelineBase}/deals/${deal.id}`, { preserveScroll: true, onSuccess: () => setEditing(null) }); }}>{t('contacts.delete')}</Button></div>
@@ -144,6 +141,6 @@ export default function Pipelines({ workspaces, workspace, pipelines, pipeline, 
                     {analytics.length === 0 ? <p className="text-sm">{t('pipelines.analytics_empty')}</p> : <ul className="flex flex-wrap gap-3">{analytics.map(item => <li key={`${item.outcome}-${item.currency}`} className="rounded-xl border border-border p-3 text-sm"><strong>{t(`pipelines.${item.outcome}`)}</strong><p>{t('pipelines.deal_count')}: {item.deal_count}</p><p>{item.total_value} {item.currency}</p></li>)}</ul>}
                 </Panel>
             </>}
-        </>}
+        </>
     </AppLayout>;
 }

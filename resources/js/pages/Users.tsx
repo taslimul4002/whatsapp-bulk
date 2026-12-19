@@ -4,12 +4,9 @@ import { Field, Input, Panel } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
-import type { User, Workspace } from '@/types';
+import type { User } from '@/types';
 
-type ManagedUser = User & { 
-    permissions: { permission: string }[]; 
-    workspaces: Workspace[] 
-};
+type ManagedUser = User & { permissions: { permission: string }[] };
 
 type UserForm = { 
     name: string; 
@@ -17,18 +14,15 @@ type UserForm = {
     password: string; 
     password_confirmation: string; 
     type: 'admin' | 'user'; 
-    permissions: string[]; 
-    workspaces: number[] 
+    permissions: string[];
 };
 
 function EditUser({ 
     user, 
-    workspaces, 
     availablePermissions, 
     onCreated 
 }: { 
     user?: ManagedUser; 
-    workspaces: Workspace[]; 
     availablePermissions: string[]; 
     onCreated: () => void 
 }) {
@@ -41,7 +35,6 @@ function EditUser({
         password_confirmation: '',
         type: user?.type ?? 'user',
         permissions: user?.permissions.map(item => item.permission) ?? [],
-        workspaces: user?.workspaces.map(item => item.id) ?? [],
     });
     const submit = (event: FormEvent) => {
         event.preventDefault();
@@ -52,7 +45,6 @@ function EditUser({
         }
     };
     const togglePermission = (permission: string) => form.setData('permissions', form.data.permissions.includes(permission) ? form.data.permissions.filter(item => item !== permission) : [...form.data.permissions, permission]);
-    const toggleWorkspace = (id: number) => form.setData('workspaces', form.data.workspaces.includes(id) ? form.data.workspaces.filter(item => item !== id) : [...form.data.workspaces, id]);
 
     return (
     <form onSubmit={submit} className="flex flex-col gap-4">
@@ -86,7 +78,6 @@ function EditUser({
                 <label key={permission} className="flex items-center gap-2 text-sm">
                     <input  className="cursor-pointer" type="checkbox" checked={form.data.permissions.includes(permission)} onChange={() => togglePermission(permission)} />
                     {permission === 'dashboard.view' ? t('users.view_dashboard')
-                        : permission === 'workspaces.view' ? t('users.view_workspaces')
                         : permission === 'contacts.view' ? t('users.view_contacts')
                         : permission === 'broadcasts.manage' ? t('users.manage_broadcasts')
                         : permission === 'broadcasts.activity.view' ? t('users.view_broadcast_activity')
@@ -99,16 +90,6 @@ function EditUser({
             ))}
             {form.errors.permissions && <span role="alert" className="text-sm text-red-600">{form.errors.permissions}</span>}
         </fieldset>
-        <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-medium">{t('users.membership')}</legend>
-            {workspaces.length ? workspaces.map(workspace => (
-                <label key={workspace.id} className="flex items-center gap-2 text-sm">
-                    <input className="cursor-pointer" type="checkbox" checked={form.data.workspaces.includes(workspace.id)} onChange={() => toggleWorkspace(workspace.id)} />
-                    {workspace.name}
-                </label>
-            )) : <p className="text-sm text-muted-foreground">{t('users.create_workspace_first')}</p>}
-            {form.errors.workspaces && <span role="alert" className="text-sm text-red-600">{form.errors.workspaces}</span>}
-        </fieldset>
         <div>
             <Button  className="cursor-pointer" disabled={form.processing}>{user ? t('users.save') : t('users.create')}</Button>
         </div>
@@ -119,11 +100,9 @@ function EditUser({
 
 export default function Users({ 
     users, 
-    workspaces, 
     availablePermissions 
 }: {
      users: ManagedUser[]; 
-     workspaces: Workspace[]; 
      availablePermissions: string[] 
 }) {
     const t = useTranslation();
@@ -149,7 +128,7 @@ export default function Users({
                     </ul>
                 </Panel>
                 <Panel title={selected ? t('users.edit', { name: selected.name }) : t('users.create')}>
-                    <EditUser key={selected?.id ?? 'new'} user={selected} workspaces={workspaces} 
+                    <EditUser key={selected?.id ?? 'new'} user={selected}
                     availablePermissions={availablePermissions} onCreated={() => setSelectedId(null)} />
                 </Panel>
             </div>

@@ -49,7 +49,7 @@ class BillingService
                 'amount_cents' => $purchase->price_cents, 'currency' => 'USD', 'issued_at' => $now,
             ]);
             DB::table('credit_ledger')->insert([
-                'workspace_id' => $purchase->workspace_id, 'purchase_id' => $purchase->id,
+                'purchase_id' => $purchase->id,
                 'type' => 'purchase', 'idempotency_key' => 'purchase:'.$purchase->id,
                 'credits' => $purchase->credits, 'created_at' => $now,
             ]);
@@ -66,7 +66,7 @@ class BillingService
             $remaining = (int) DB::table('credit_ledger')->where('purchase_id', $purchaseId)->sum('credits');
             if ($remaining > 0) {
                 DB::table('credit_ledger')->insert([
-                    'workspace_id' => $purchase->workspace_id, 'purchase_id' => $purchaseId,
+                    'purchase_id' => $purchaseId,
                     'type' => 'expiry', 'idempotency_key' => 'expiry:'.$purchaseId, 'credits' => -$remaining, 'created_at' => now(),
                 ]);
             }
@@ -93,7 +93,7 @@ class BillingService
             $remaining = (int) DB::table('credit_ledger')->where('purchase_id', $purchaseId)->sum('credits');
             if ($remaining > 0 && ! DB::table('credit_ledger')->where('purchase_id', $purchaseId)->where('type', 'refund')->exists()) {
                 DB::table('credit_ledger')->insert([
-                    'workspace_id' => $purchase->workspace_id, 'purchase_id' => $purchaseId,
+                    'purchase_id' => $purchaseId,
                     'type' => 'refund', 'idempotency_key' => 'refund:'.$purchaseId, 'credits' => -$remaining, 'created_at' => now(),
                 ]);
             }

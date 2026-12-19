@@ -10,7 +10,7 @@ type Conversation = { id: number; customer_phone: string; customer_name: string 
 type Message = { id: number; direction: string; type: string; body: string | null; status: string; failure_reason: string | null; occurred_at: string };
 type Note = { id: number; body: string; author: string | null; created_at: string };
 type Filters = { search: string | null; status: string | null; assignee: string | null; unread: string | null };
-type ContactMatch = { id: number; workspace_id: number; workspace_name: string; name: string; email: string | null; company: string | null; tags: { id: number; name: string }[] };
+type ContactMatch = { id: number; name: string; email: string | null; company: string | null; tags: { id: number; name: string }[] };
 type QuickReply = { id: number; title: string; body: string };
 type Props = { conversations: Page<Conversation>; selected: Conversation | null; messages: Page<Message> | null; notes: Page<Note> | null; users: { id: number; name: string }[]; windowOpen: boolean; filters: Filters; quickReplies: QuickReply[]; contactMatches: ContactMatch[]; canViewContacts: boolean };
 
@@ -132,8 +132,8 @@ export default function Inbox({ conversations, selected, messages, notes, users,
                     <p className="text-sm text-muted-foreground">{t('inbox.matching_contacts_help')}</p>
                     {contactMatches.length === 0 && <p>{t('inbox.no_matching_contacts')}</p>}
                     {contactMatches.map(contact => <div key={contact.id} className="rounded-lg bg-muted p-3 text-sm">
-                        <Link className="font-medium underline" href={`/workspaces/${contact.workspace_id}/contacts/${contact.id}/profile`}>{contact.name}</Link>
-                        <p>{contact.workspace_name}</p>{contact.company && <p>{contact.company}</p>}{contact.email && <p>{contact.email}</p>}
+                        <Link className="font-medium underline" href={`/contacts/${contact.id}/profile`}>{contact.name}</Link>
+                        {contact.company && <p>{contact.company}</p>}{contact.email && <p>{contact.email}</p>}
                         <p>{contact.tags.map(tag => tag.name).join(', ')}</p>
                     </div>)}
                 </Panel>}

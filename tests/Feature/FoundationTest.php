@@ -1,10 +1,10 @@
 <?php
 
 use App\Models\User;
-use App\Models\Workspace;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
@@ -46,30 +46,26 @@ test('login attempts are rate limited', function () {
 test('administrators can access protected pages without explicit permissions', function () {
     $this->actingAs(admin())->get('/dashboard')->assertOk();
     $this->get('/users')->assertOk();
-    $this->get('/workspaces')->assertOk();
+    $this->get('/contacts')->assertOk();
+    $this->get('/pipelines')->assertOk();
+    $this->get('/broadcasts')->assertOk();
 });
 
 test('ordinary users are denied ungranted pages and administration endpoints', function () {
     $user = User::factory()->create();
     $this->actingAs($user)->get('/dashboard')->assertForbidden();
-    $this->get('/workspaces')->assertForbidden();
     $this->get('/users')->assertForbidden();
     $this->post('/users', [])->assertForbidden();
-    $this->post('/workspaces', ['name' => 'Denied'])->assertForbidden();
     $this->get('/profile')->assertOk();
     $this->get('/contacts')->assertForbidden();
     $this->get('/settings')->assertForbidden();
     $this->get('/settings/currency')->assertForbidden();
 });
 
-test('granted permissions enable the corresponding url and workspace results are isolated', function () {
+test('granted permissions enable global CRM pages', function () {
     $user = User::factory()->create();
-    $own = Workspace::factory()->create(['name' => 'Own workspace']);
-    Workspace::factory()->create(['name' => 'Other workspace']);
-    $user->workspaces()->attach($own);
     $user->permissions()->createMany([
         ['permission' => Permissions::Dashboard],
-        ['permission' => Permissions::Workspaces],
         ['permission' => Permissions::Contacts],
         ['permission' => Permissions::Settings],
     ]);
@@ -77,9 +73,7 @@ test('granted permissions enable the corresponding url and workspace results are
     $this->actingAs($user)->get('/dashboard')->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('Dashboard')
         ->where('auth.user.type', 'user')
-        ->where('auth.permissions', [Permissions::Contacts, Permissions::Dashboard, Permissions::Settings, Permissions::Workspaces]));
-    $this->get('/workspaces')->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->component('Workspaces')->has('workspaces', 1)->where('workspaces.0.name', 'Own workspace'));
+        ->where('auth.permissions', [Permissions::Contacts, Permissions::Dashboard, Permissions::Settings]));
     $this->get('/contacts')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Contacts'));
     $this->get('/settings')->assertOk();
     $this->get('/settings/currency')->assertOk();
@@ -92,18 +86,16 @@ test('administrator creation requires an interactive terminal', function () {
 });
 
 test('administrators create users and assign access', function () {
-    $workspace = Workspace::factory()->create();
     $this->actingAs(admin())->post('/users', [
         'name' => 'New User', 'email' => 'new@example.com', 'type' => 'user',
         'password' => 'strong-password', 'password_confirmation' => 'strong-password',
-        'permissions' => [Permissions::Dashboard], 'workspaces' => [$workspace->id],
+        'permissions' => [Permissions::Dashboard],
     ])->assertRedirect()->assertSessionHasNoErrors();
 
     $user = User::where('email', 'new@example.com')->firstOrFail();
     expect($user->type)->toBe('user');
     expect(Hash::check('strong-password', $user->password))->toBeTrue();
     expect($user->hasPermission(Permissions::Dashboard))->toBeTrue();
-    expect($user->workspaces()->whereKey($workspace->id)->exists())->toBeTrue();
 });
 
 test('user assignment is validated and ordinary users cannot elevate their privileges', function () {
@@ -111,31 +103,27 @@ test('user assignment is validated and ordinary users cannot elevate their privi
     $this->actingAs(admin())->post('/users', [
         'name' => 'Invalid', 'email' => 'invalid@example.com', 'type' => 'user',
         'password' => 'strong-password', 'password_confirmation' => 'strong-password',
-        'permissions' => ['users.manage'], 'workspaces' => [99999],
-    ])->assertSessionHasErrors(['permissions.0', 'workspaces.0']);
+        'permissions' => ['users.manage'],
+    ])->assertSessionHasErrors('permissions.0');
     $this->assertDatabaseMissing('users', ['email' => 'invalid@example.com']);
 
     $this->actingAs($user)->put('/users/'.$user->id, [
         'name' => $user->name, 'email' => $user->email, 'type' => 'admin',
-        'permissions' => [Permissions::Dashboard], 'workspaces' => [],
+        'permissions' => [Permissions::Dashboard],
     ])->assertForbidden();
     expect($user->fresh()->type)->toBe('user');
 });
 
-test('admins can change permissions and membership but cannot demote themselves', function () {
+test('admins can change permissions but cannot demote themselves', function () {
     $admin = admin();
     $user = User::factory()->create();
-    $workspace = Workspace::factory()->create();
     $payload = ['name' => $user->name, 'email' => $user->email, 'type' => 'user',
-        'permissions' => [Permissions::Workspaces], 'workspaces' => [$workspace->id]];
+        'permissions' => [Permissions::Contacts]];
     $this->actingAs($admin)->put('/users/'.$user->id, $payload)->assertSessionHasNoErrors();
-    expect($user->fresh()->hasPermission(Permissions::Workspaces))->toBeTrue();
-    expect($user->workspaces()->count())->toBe(1);
+    expect($user->fresh()->hasPermission(Permissions::Contacts))->toBeTrue();
     $payload['permissions'] = [];
-    $payload['workspaces'] = [];
     $this->put('/users/'.$user->id, $payload)->assertSessionHasNoErrors();
-    expect($user->fresh()->hasPermission(Permissions::Workspaces))->toBeFalse();
-    expect($user->workspaces()->count())->toBe(0);
+    expect($user->fresh()->hasPermission(Permissions::Contacts))->toBeFalse();
 
     $payload['name'] = $admin->name;
     $payload['email'] = $admin->email;
@@ -156,8 +144,15 @@ test('profile changes validate identity and password without accepting account t
     expect(Hash::check('new-password', $user->fresh()->password))->toBeTrue();
 });
 
-test('admins can create workspaces and invalid names are rejected', function () {
-    $this->actingAs(admin())->post('/workspaces', ['name' => ''])->assertSessionHasErrors('name');
-    $this->post('/workspaces', ['name' => 'Support'])->assertSessionHasNoErrors();
-    $this->assertDatabaseHas('workspaces', ['name' => 'Support']);
+test('workspace routes are no longer available', function () {
+    $this->actingAs(admin())->get('/workspaces')->assertNotFound();
+});
+
+test('workspace tables and ownership columns are removed from the global schema', function () {
+    expect(Schema::hasTable('workspaces'))->toBeFalse();
+    expect(Schema::hasTable('user_workspace'))->toBeFalse();
+
+    foreach (['contacts', 'contact_groups', 'contact_tags', 'billing_purchases', 'credit_ledger', 'broadcasts', 'contact_custom_fields', 'pipelines'] as $table) {
+        expect(Schema::hasColumn($table, 'workspace_id'))->toBeFalse();
+    }
 });

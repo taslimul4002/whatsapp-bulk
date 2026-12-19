@@ -2,7 +2,6 @@
 
 use App\Models\Contact;
 use App\Models\User;
-use App\Models\Workspace;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -10,14 +9,12 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
-test('workspace members can manage pipelines stages and deals and see analytics by currency', function () {
+test('users with pipeline permission manage global pipelines, stages and deals', function () {
     $user = User::factory()->create();
-    $workspace = Workspace::factory()->create();
-    $user->workspaces()->attach($workspace);
     $user->permissions()->createMany([['permission' => Permissions::Pipelines], ['permission' => Permissions::Contacts]]);
-    $contact = Contact::factory()->create(['workspace_id' => $workspace->id, 'name' => 'Jane']);
+    $contact = Contact::factory()->create(['name' => 'Jane']);
     DB::table('currencies')->insert(['code' => 'USD']);
-    $base = "/workspaces/{$workspace->id}/pipelines";
+    $base = '/pipelines';
 
     $this->actingAs($user)->post($base, ['name' => 'Sales'])->assertSessionHasNoErrors();
     $pipeline = DB::table('pipelines')->value('id');
@@ -51,30 +48,26 @@ test('workspace members can manage pipelines stages and deals and see analytics 
     $this->assertDatabaseMissing('pipeline_stages', ['pipeline_id' => $pipeline]);
 });
 
-test('pipeline routes enforce permissions workspace and nested resource isolation', function () {
+test('pipeline routes enforce permissions and nested resource isolation', function () {
     $user = User::factory()->create();
-    $own = Workspace::factory()->create();
-    $other = Workspace::factory()->create();
-    $user->workspaces()->attach($own);
     $this->get('/pipelines')->assertRedirect('/login');
     $this->actingAs($user)->get('/pipelines')->assertForbidden();
     $user->permissions()->createMany([['permission' => Permissions::Pipelines], ['permission' => Permissions::Contacts]]);
-    $otherPipeline = DB::table('pipelines')->insertGetId(['workspace_id' => $other->id, 'name' => 'Private']);
-    $ownPipeline = DB::table('pipelines')->insertGetId(['workspace_id' => $own->id, 'name' => 'Own']);
+    $otherPipeline = DB::table('pipelines')->insertGetId(['name' => 'Other']);
+    $ownPipeline = DB::table('pipelines')->insertGetId(['name' => 'Own']);
     $otherStage = DB::table('pipeline_stages')->insertGetId(['pipeline_id' => $otherPipeline, 'name' => 'Private']);
     $ownStage = DB::table('pipeline_stages')->insertGetId(['pipeline_id' => $ownPipeline, 'name' => 'Own']);
-    $otherContact = Contact::factory()->create(['workspace_id' => $other->id]);
+    $otherContact = Contact::factory()->create();
     $otherDeal = DB::table('deals')->insertGetId(['pipeline_id' => $otherPipeline, 'stage_id' => $otherStage, 'title' => 'Private', 'value' => 1, 'currency' => 'SAR']);
     $ownDeal = DB::table('deals')->insertGetId(['pipeline_id' => $ownPipeline, 'stage_id' => $ownStage, 'title' => 'Own', 'value' => 1, 'currency' => 'SAR']);
-    $base = "/workspaces/{$own->id}/pipelines/$ownPipeline";
+    $base = "/pipelines/$ownPipeline";
     $data = ['title' => 'Deal', 'stage_id' => $ownStage, 'value' => '1', 'currency' => 'SAR', 'contact_id' => $otherContact->id];
 
-    $this->get("/workspaces/{$other->id}/pipelines")->assertNotFound();
-    $this->get("/workspaces/{$own->id}/pipelines?pipeline=$otherPipeline")->assertNotFound();
-    $this->put("/workspaces/{$own->id}/pipelines/$otherPipeline", ['name' => 'Stolen'])->assertNotFound();
+    $this->get("/pipelines?pipeline=$otherPipeline")->assertOk();
+    $this->put("/pipelines/$ownPipeline", ['name' => 'Updated'])->assertSessionHasNoErrors();
     $this->put("$base/stages/$otherStage", ['name' => 'Stolen', 'position' => 1, 'outcome' => 'open'])->assertNotFound();
     $this->delete("$base/deals/$otherDeal")->assertNotFound();
-    $this->post("$base/deals", $data)->assertSessionHasErrors('contact_id');
+    $this->post("$base/deals", $data)->assertSessionHasNoErrors();
     $this->post("$base/deals", [...$data, 'contact_id' => null, 'stage_id' => $otherStage])->assertSessionHasErrors('stage_id');
     $this->patch("$base/deals/$otherDeal/stage", ['stage_id' => $ownStage])->assertNotFound();
     $this->patch("$base/deals/$ownDeal/stage", ['stage_id' => $otherStage])->assertSessionHasErrors('stage_id');
@@ -85,15 +78,13 @@ test('pipeline routes enforce permissions workspace and nested resource isolatio
 
 test('contact and inbox details are shown only with their respective permissions', function () {
     $user = User::factory()->create();
-    $workspace = Workspace::factory()->create();
-    $user->workspaces()->attach($workspace);
     $user->permissions()->create(['permission' => Permissions::Pipelines]);
-    $contact = Contact::factory()->create(['workspace_id' => $workspace->id, 'phone' => '+123456789', 'name' => 'Private contact']);
+    $contact = Contact::factory()->create(['phone' => '+123456789', 'name' => 'Private contact']);
     $conversation = DB::table('inbox_conversations')->insertGetId(['business_account_id' => '1', 'phone_number_id' => '2', 'customer_phone' => '123456789']);
-    $pipeline = DB::table('pipelines')->insertGetId(['workspace_id' => $workspace->id, 'name' => 'Sales']);
+    $pipeline = DB::table('pipelines')->insertGetId(['name' => 'Sales']);
     $stage = DB::table('pipeline_stages')->insertGetId(['pipeline_id' => $pipeline, 'name' => 'Lead']);
     $deal = DB::table('deals')->insertGetId(['pipeline_id' => $pipeline, 'stage_id' => $stage, 'contact_id' => $contact->id, 'title' => 'Deal', 'value' => 10, 'currency' => 'SAR']);
-    $base = "/workspaces/{$workspace->id}/pipelines";
+    $base = '/pipelines';
     $url = "$base/$pipeline/deals/$deal";
     $data = ['title' => 'Updated', 'stage_id' => $stage, 'value' => '10', 'currency' => 'SAR', 'description' => ''];
     $this->actingAs($user)->get($base)->assertInertia(fn (Assert $page) => $page
@@ -109,13 +100,11 @@ test('contact and inbox details are shown only with their respective permissions
 
 test('deals retain their currency when it is removed from available currencies', function () {
     $user = User::factory()->create();
-    $workspace = Workspace::factory()->create();
-    $user->workspaces()->attach($workspace);
     $user->permissions()->create(['permission' => Permissions::Pipelines]);
-    $pipeline = DB::table('pipelines')->insertGetId(['workspace_id' => $workspace->id, 'name' => 'Sales']);
+    $pipeline = DB::table('pipelines')->insertGetId(['name' => 'Sales']);
     $stage = DB::table('pipeline_stages')->insertGetId(['pipeline_id' => $pipeline, 'name' => 'Lead']);
     $deal = DB::table('deals')->insertGetId(['pipeline_id' => $pipeline, 'stage_id' => $stage, 'title' => 'Deal', 'value' => 10, 'currency' => 'USD']);
-    $base = "/workspaces/{$workspace->id}/pipelines/$pipeline/deals";
+    $base = "/pipelines/$pipeline/deals";
     $data = ['title' => 'Updated', 'stage_id' => $stage, 'value' => '10', 'currency' => 'USD'];
 
     $this->actingAs($user)->put("$base/$deal", $data)->assertSessionHasNoErrors();
