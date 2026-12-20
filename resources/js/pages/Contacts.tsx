@@ -229,9 +229,9 @@ function ContactList({ base, contacts, tags, filters, onEdit }: { base: string; 
         bulk.post(`${base}/bulk-delete`, { preserveScroll: true, onSuccess: () => setSelected([]) });
     }
 
-    return <section className="flex flex-col gap-4">
+    return <section className="flex min-w-0 flex-col gap-4">
         <form onSubmit={filter} className="flex flex-wrap items-center gap-2">
-            <label className="relative min-w-56 flex-1">
+            <label className="relative w-full sm:w-72">
                 <span className="sr-only">{t('contacts.search_placeholder')}</span>
                 <Search size={17} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input maxLength={100} className="ps-10" placeholder={t('contacts.search_placeholder')} value={search} onChange={event => setSearch(event.target.value)} />
@@ -351,6 +351,9 @@ export default function Contacts({ contacts, groups, tags, fields, filters }: Pr
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="outline" onClick={() => setCustomFieldsOpen(true)}><SlidersHorizontal size={16} />{t('contacts.custom_fields')}</Button>
+                <Button type="button" variant="outline" onClick={() => setClassificationsOpen(true)}><Tags size={16} />{t('contacts.manage_classifications')}</Button>
+                <a className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm hover:bg-muted/70" href={`${base}/export/csv`}><Download size={15} />{t('contacts.export_csv')}</a>
+                <a className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm hover:bg-muted/70" href={`${base}/export/xlsx`}><Download size={15} />{t('contacts.export_xlsx')}</a>
                 <Button type="button" variant="outline" onClick={() => setImportOpen(true)}><Upload size={16} />{t('contacts.import')}</Button>
                 <Button type="button" onClick={() => { setEditing(null); setContactDialogOpen(true); }}><Plus size={17} />{t('contacts.create')}</Button>
             </div>
@@ -360,12 +363,6 @@ export default function Contacts({ contacts, groups, tags, fields, filters }: Pr
             setEditing(contact);
             setContactDialogOpen(true);
         }} />
-
-        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-            <Button type="button" variant="outline" onClick={() => setClassificationsOpen(true)}><Tags size={16} />{t('contacts.manage_classifications')}</Button>
-            <a className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm hover:bg-muted/70" href={`${base}/export/csv`}><Download size={15} />{t('contacts.export_csv')}</a>
-            <a className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm hover:bg-muted/70" href={`${base}/export/xlsx`}><Download size={15} />{t('contacts.export_xlsx')}</a>
-        </div>
 
         <Dialog open={contactDialogOpen} onClose={closeContactDialog} title={t(editing ? 'contacts.edit' : 'contacts.create')} description={editing ? undefined : t('contacts.add_help')}>
             <ContactForm key={editing?.id ?? 'new'} base={base} contact={editing} groups={groups} tags={tags} onCancel={closeContactDialog} />
