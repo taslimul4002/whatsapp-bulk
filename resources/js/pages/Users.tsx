@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useForm } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
@@ -57,11 +58,11 @@ function EditUser({
             </Field>
         </div>
         <Field label={t('users.account_type')} error={form.errors.type}>
-            <select className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.type} 
+            <SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.type}
             onChange={event => form.setData('type', event.target.value === 'admin' ? 'admin' : 'user')}>
                 <option value="user">{t('users.user')}</option>
                 <option value="admin">{t('users.administrator')}</option>
-            </select>
+            </SearchableSelect>
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
             <Field label={user ? t('users.optional_password') : t('users.password')} error={form.errors.password}>

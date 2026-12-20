@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Activity, Bell, Columns3, ContactRound, GitBranch, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -139,11 +140,11 @@ export default function AppLayout({ title, children }: { title: string; children
                         <span className="hidden text-sm text-muted-foreground sm:block">{auth.user?.name}</span>
                         {auth.user?.type === 'admin' && (
                             <div className="relative">
-                                <select aria-label={t('currency.select')} value={currency.selected} disabled={currencyPending}
+                                <SearchableSelect aria-label={t('currency.select')} value={currency.selected} disabled={currencyPending}
                                     onChange={event => changeCurrency(event.target.value)}
                                     className="h-10 cursor-pointer rounded-xl border border-border/80 bg-background px-3 text-sm shadow-sm transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10 disabled:opacity-60">
                                     {currency.available.map(code => <option key={code} value={code}>{code}</option>)}
-                                </select>
+                                </SearchableSelect>
                                 {currencyError && <p role="alert" className="absolute end-0 top-full z-30 mt-2 w-64 rounded-xl border border-border bg-card p-3 text-sm text-red-600 shadow-lg">{currencyError}</p>}
                             </div>
                         )}

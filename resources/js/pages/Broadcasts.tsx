@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Link, useForm, usePoll } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
@@ -34,20 +35,20 @@ function Wizard({ groups, tags, templates, eligibleContacts }: { groups: Classif
             <p>{t('broadcasts.step')} {step + 1} / 3</p>
             {step === 0 && <>
                 <Field label={t('broadcasts.name')} error={form.errors.name}><Input value={form.data.name} onChange={event => form.setData('name', event.target.value)} /></Field>
-                <Field label={t('broadcasts.template')} error={form.errors.template_id}><select className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.template_id} onChange={event => { form.setData(data => ({ ...data, template_id: event.target.value, mapping: [] })); }}>
+                <Field label={t('broadcasts.template')} error={form.errors.template_id}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.template_id} onChange={event => { form.setData(data => ({ ...data, template_id: event.target.value, mapping: [] })); }}>
                     <option value="">{t('billing.select')}</option>{templates.map(item => <option key={item.id} value={item.id}>{item.name} ({item.language})</option>)}
-                </select></Field>
+                </SearchableSelect></Field>
             </>}
             {step === 1 && <>
-                <Field label={t('broadcasts.audience')} error={form.errors.audience}><select className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.audience} onChange={event => form.setData(data => ({ ...data, audience: event.target.value, classification_ids: [] }))}>
+                <Field label={t('broadcasts.audience')} error={form.errors.audience}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.audience} onChange={event => form.setData(data => ({ ...data, audience: event.target.value, classification_ids: [] }))}>
                     <option value="all">{t('broadcasts.all')}</option><option value="groups">{t('contacts.groups')}</option><option value="tags">{t('contacts.tags')}</option>
-                </select></Field>
+                </SearchableSelect></Field>
                 {form.data.audience !== 'all' && <fieldset className="flex flex-wrap gap-3">{options.map(item => <label key={item.id} className="flex items-center gap-2"><input type="checkbox" checked={form.data.classification_ids.includes(item.id)} onChange={event => form.setData('classification_ids', event.target.checked ? [...form.data.classification_ids, item.id] : form.data.classification_ids.filter(id => id !== item.id))} />{item.name}</label>)}</fieldset>}
                 {form.errors.classification_ids && <p role="alert" className="text-red-600">{form.errors.classification_ids}</p>}
                 <p>{t('broadcasts.estimate', { count: recipientCount })}</p>
-                {variables.map((variable, index) => <Field key={`${variable}-${index}`} label={variable}><select className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.mapping[index] ?? ''} onChange={event => form.setData('mapping', variables.map((_, i) => i === index ? event.target.value : form.data.mapping[i] ?? ''))}>
+                {variables.map((variable, index) => <Field key={`${variable}-${index}`} label={variable}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.mapping[index] ?? ''} onChange={event => form.setData('mapping', variables.map((_, i) => i === index ? event.target.value : form.data.mapping[i] ?? ''))}>
                     <option value="">{t('billing.select')}</option><option value="name">{t('contacts.name')}</option><option value="phone">{t('contacts.phone')}</option><option value="email">{t('contacts.email')}</option>
-                </select></Field>)}
+                </SearchableSelect></Field>)}
                 {form.errors.mapping && <p role="alert" className="text-red-600">{form.errors.mapping}</p>}
             </>}
             {step === 2 && <>

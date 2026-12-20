@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
@@ -57,8 +58,8 @@ function TemplateForm({ template, onCancel }: { template: Template | null; onCan
         <div className="flex flex-col gap-4">
             <Field label={t('templates.name')} error={form.errors.name}><Input value={data.name} onChange={e => form.setData('name', e.target.value)} required /></Field>
             <Field label={t('templates.language')} error={form.errors.language}><Input value={data.language} onChange={e => form.setData('language', e.target.value)} required /></Field>
-            <Field label={t('templates.category')} error={form.errors.category}><select className="h-10 rounded-lg border border-border bg-card px-3" value={data.category} onChange={e => form.setData('category', e.target.value)}><option value="UTILITY">UTILITY</option><option value="MARKETING">MARKETING</option></select></Field>
-            <Field label={t('templates.header')} error={form.errors.header_format}><select className="h-10 rounded-lg border border-border bg-card px-3" value={data.header_format} onChange={e => form.setData('header_format', e.target.value)}>{['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'].map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
+            <Field label={t('templates.category')} error={form.errors.category}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={data.category} onChange={e => form.setData('category', e.target.value)}><option value="UTILITY">UTILITY</option><option value="MARKETING">MARKETING</option></SearchableSelect></Field>
+            <Field label={t('templates.header')} error={form.errors.header_format}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={data.header_format} onChange={e => form.setData('header_format', e.target.value)}>{['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'].map(value => <option key={value} value={value}>{value}</option>)}</SearchableSelect></Field>
             {data.header_format === 'TEXT' && <Field label={t('templates.header_text')} error={form.errors.header_text}><Input value={data.header_text} onChange={e => form.setData('header_text', e.target.value)} required /></Field>}
             {data.header_format !== 'NONE' && <Field label={t(data.header_format === 'TEXT' ? 'templates.header_example' : 'templates.media_handle')} error={form.errors.header_example ? t(form.errors.header_example) : undefined}><Input value={data.header_example} onChange={e => form.setData('header_example', e.target.value)} /></Field>}
             <Field label={t('templates.body')} error={form.errors.body ? t(form.errors.body) : undefined}><textarea className="min-h-28 rounded-lg border border-border bg-card p-3" value={data.body} onChange={e => form.setData('body', e.target.value)} required /></Field>
@@ -66,7 +67,7 @@ function TemplateForm({ template, onCancel }: { template: Template | null; onCan
             <Field label={t('templates.footer')} error={form.errors.footer}><Input value={data.footer} onChange={e => form.setData('footer', e.target.value)} /></Field>
             <fieldset className="flex flex-col gap-3"><legend className="font-medium">{t('templates.buttons')}</legend>
                 {data.buttons.map((button, index) => <div key={index} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                    <Field label={t('templates.button_type')}><select className="h-10 rounded-lg border border-border bg-card px-3" value={button.type} onChange={e => changeButton(index, { type: e.target.value, value: '' })}>{['QUICK_REPLY', 'URL', 'PHONE_NUMBER'].map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
+                    <Field label={t('templates.button_type')}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={button.type} onChange={e => changeButton(index, { type: e.target.value, value: '' })}>{['QUICK_REPLY', 'URL', 'PHONE_NUMBER'].map(value => <option key={value} value={value}>{value}</option>)}</SearchableSelect></Field>
                     <Field label={t('templates.button_text')}><Input value={button.text} onChange={e => changeButton(index, { text: e.target.value })} required /></Field>
                     {button.type !== 'QUICK_REPLY' && <Field label={t(button.type === 'URL' ? 'templates.button_url' : 'templates.button_phone')}><Input value={button.value} onChange={e => changeButton(index, { value: e.target.value })} required /></Field>}
                     <Button type="button" variant="outline" onClick={() => form.setData('buttons', data.buttons.filter((_, i) => i !== index))}>{t('templates.remove')}</Button>

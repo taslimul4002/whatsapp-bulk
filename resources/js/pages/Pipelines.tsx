@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
@@ -45,9 +46,9 @@ function StageForm({ base, stage, position }: { base: string; stage?: Stage; pos
     return <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
         <Field label={t('pipelines.stage_name')} error={form.errors.name}><Input value={form.data.name} maxLength={100} onChange={event => form.setData('name', event.target.value)} required /></Field>
         <Field label={t('pipelines.position')} error={form.errors.position}><Input type="number" min={0} max={100000} value={form.data.position} onChange={event => form.setData('position', Number(event.target.value))} required /></Field>
-        <Field label={t('pipelines.outcome')} error={form.errors.outcome}><select className={selectClass} value={form.data.outcome} onChange={event => form.setData('outcome', event.target.value as Stage['outcome'])}>
+        <Field label={t('pipelines.outcome')} error={form.errors.outcome}><SearchableSelect className={selectClass} value={form.data.outcome} onChange={event => form.setData('outcome', event.target.value as Stage['outcome'])}>
             {(['open', 'won', 'lost'] as const).map(outcome => <option key={outcome} value={outcome}>{t(`pipelines.${outcome}`)}</option>)}
-        </select></Field>
+        </SearchableSelect></Field>
         <Button disabled={form.processing} variant="outline">{t(stage ? 'common.save' : 'pipelines.add_stage')}</Button>
         {stage && <Button type="button" variant="outline" onClick={() => { if (confirm(t('pipelines.confirm_stage_delete'))) router.delete(url, { preserveScroll: true }); }}>{t('contacts.delete')}</Button>}
     </form>;
@@ -74,15 +75,15 @@ function DealForm({ base, stages, contacts, canViewContacts, deal, onCancel }: {
     return <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('pipelines.deal_title')} error={form.errors.title}><Input value={form.data.title} maxLength={255} onChange={event => form.setData('title', event.target.value)} required /></Field>
-            <Field label={t('pipelines.stage')} error={form.errors.stage_id}><select className={selectClass} value={form.data.stage_id} onChange={event => form.setData('stage_id', event.target.value)} required>{stages.map(stage => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</select></Field>
+            <Field label={t('pipelines.stage')} error={form.errors.stage_id}><SearchableSelect className={selectClass} value={form.data.stage_id} onChange={event => form.setData('stage_id', event.target.value)} required>{stages.map(stage => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</SearchableSelect></Field>
             <Field label={t('pipelines.value')} error={form.errors.value}><Input type="number" min="0" max="9999999999999.99" step="0.01" value={form.data.value} onChange={event => form.setData('value', event.target.value)} required /></Field>
-            <Field label={t('pipelines.currency')} error={form.errors.currency}><select className={selectClass} value={form.data.currency} onChange={event => form.setData('currency', event.target.value)} required>
+            <Field label={t('pipelines.currency')} error={form.errors.currency}><SearchableSelect className={selectClass} value={form.data.currency} onChange={event => form.setData('currency', event.target.value)} required>
                 {deal && !currency.available.includes(deal.currency) && <option value={deal.currency}>{deal.currency}</option>}
                 {currency.available.map(code => <option key={code} value={code}>{code}</option>)}
-            </select></Field>
-            {canViewContacts && <Field label={t('pipelines.contact')} error={form.errors.contact_id}><select className={selectClass} value={form.data.contact_id} onChange={event => form.setData('contact_id', event.target.value)}>
+            </SearchableSelect></Field>
+            {canViewContacts && <Field label={t('pipelines.contact')} error={form.errors.contact_id}><SearchableSelect className={selectClass} value={form.data.contact_id} onChange={event => form.setData('contact_id', event.target.value)}>
                 <option value="">{t('pipelines.no_contact')}</option>{contacts.map(contact => <option key={contact.id} value={contact.id}>{contact.name} ({contact.phone})</option>)}
-            </select></Field>}
+            </SearchableSelect></Field>}
         </div>
         <Field label={t('pipelines.description')} error={form.errors.description}><textarea className="min-h-24 rounded-xl border border-border bg-background p-3" maxLength={4000} value={form.data.description} onChange={event => form.setData('description', event.target.value)} /></Field>
         <div className="flex gap-2"><Button disabled={form.processing}>{t('common.save')}</Button>{deal && <Button type="button" variant="outline" onClick={onCancel}>{t('contacts.cancel')}</Button>}</div>
@@ -105,9 +106,9 @@ export default function Pipelines({ pipelines, pipeline, stages, deals, contacts
         <>
             <Panel title={t('pipelines.create_pipeline')}><PipelineForm key="new-pipeline" base={base} /></Panel>
             {pipelines.length === 0 && <p className="text-sm text-muted-foreground">{t('pipelines.no_pipelines')}</p>}
-            {pipelines.length > 0 && <Field label={t('pipelines.pipeline')}><select className={selectClass} value={pipeline?.id ?? ''} onChange={event => { setEditing(null); router.visit(`${base}?pipeline=${event.target.value}`); }}>
+            {pipelines.length > 0 && <Field label={t('pipelines.pipeline')}><SearchableSelect className={selectClass} value={pipeline?.id ?? ''} onChange={event => { setEditing(null); router.visit(`${base}?pipeline=${event.target.value}`); }}>
                 {pipelines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select></Field>}
+            </SearchableSelect></Field>}
             {pipeline && <>
                 <Panel title={t('pipelines.edit_pipeline')}><PipelineForm key={pipeline.id} base={base} pipeline={pipeline} /></Panel>
                 <Panel title={t('pipelines.stages')}>
@@ -129,7 +130,7 @@ export default function Pipelines({ pipelines, pipeline, stages, deals, contacts
                                     {deal.description && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{deal.description}</p>}
                                     {deal.contact && <Link className="text-sm underline" href={`/contacts/${deal.contact.id}/profile`}>{deal.contact.name}</Link>}
                                     {deal.conversations.map(conversation => <Link key={conversation.id} className="text-sm underline" href={`/inbox/${conversation.id}`}>{t('pipelines.conversation')} #{conversation.id}</Link>)}
-                                    <Field label={t('pipelines.stage')}><select className={selectClass} value={deal.stage_id} onChange={event => move(deal.id, Number(event.target.value))}>{stages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+                                    <Field label={t('pipelines.stage')}><SearchableSelect className={selectClass} value={deal.stage_id} onChange={event => move(deal.id, Number(event.target.value))}>{stages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SearchableSelect></Field>
                                     <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setEditing(deal)}>{t('contacts.edit')}</Button><Button type="button" variant="outline" onClick={() => { if (confirm(t('pipelines.confirm_deal_delete'))) router.delete(`${pipelineBase}/deals/${deal.id}`, { preserveScroll: true, onSuccess: () => setEditing(null) }); }}>{t('contacts.delete')}</Button></div>
                                 </article>)}
                             </section>)}

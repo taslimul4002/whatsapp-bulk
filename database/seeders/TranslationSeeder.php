@@ -355,6 +355,7 @@ class TranslationSeeder extends Seeder
         'common.close_menu' => ['en' => 'Close menu', 'ar' => 'إغلاق القائمة'],
         'common.open_menu' => ['en' => 'Open menu', 'ar' => 'فتح القائمة'],
         'common.save' => ['en' => 'Save', 'ar' => 'حفظ'],
+        'common.no_matching_options' => ['en' => 'No matching options.', 'ar' => 'لا توجد خيارات مطابقة.'],
         'common.create' => ['en' => 'Create', 'ar' => 'إنشاء'],
         'common.export_json' => ['en' => 'Export JSON', 'ar' => 'تصدير JSON'],
         'common.language' => ['en' => 'Language', 'ar' => 'اللغة'],

@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Link, router, useForm, usePoll } from '@inertiajs/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Field, Panel } from '@/components/form';
@@ -50,12 +51,12 @@ function Detail({ conversation, messages, notes, users, windowOpen, quickReplies
         <Panel title={`${conversation.customer_name || conversation.customer_phone} (${conversation.customer_phone})`}>
             {isUnread(conversation) && <div><Button variant="outline" type="button" onClick={() => router.post(`/inbox/${conversation.id}/read`, { message_id: conversation.last_incoming_message_id }, { preserveScroll: true })}>{t('inbox.mark_read_shared')}</Button></div>}
             <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); settings.patch(`/inbox/${conversation.id}`, { preserveScroll: true }); }}>
-                <Field label={t('inbox.status')} error={settings.errors.status}><select className="h-10 rounded-lg border border-border bg-card px-3" value={settings.data.status} onChange={event => settings.setData('status', event.target.value)}>
+                <Field label={t('inbox.status')} error={settings.errors.status}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={settings.data.status} onChange={event => settings.setData('status', event.target.value)}>
                     <option value="open">{t('inbox.open')}</option><option value="closed">{t('inbox.closed')}</option>
-                </select></Field>
-                <Field label={t('inbox.assignee')} error={settings.errors.assigned_to && t(settings.errors.assigned_to)}><select className="h-10 rounded-lg border border-border bg-card px-3" value={settings.data.assigned_to} onChange={event => settings.setData('assigned_to', event.target.value)}>
+                </SearchableSelect></Field>
+                <Field label={t('inbox.assignee')} error={settings.errors.assigned_to && t(settings.errors.assigned_to)}><SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={settings.data.assigned_to} onChange={event => settings.setData('assigned_to', event.target.value)}>
                     <option value="">{t('inbox.unassigned')}</option>{users.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
-                </select></Field>
+                </SearchableSelect></Field>
                 <Button disabled={settings.processing}>{t('common.save')}</Button>
             </form>
             <p className="text-sm text-muted-foreground">{windowOpen ? t('inbox.window_open') : t('inbox.window_closed')}</p>
@@ -75,7 +76,7 @@ function Detail({ conversation, messages, notes, users, windowOpen, quickReplies
             <Navigation page={messages} />
             <form className="flex flex-col gap-2" onSubmit={send}>
                 {quickReplies.length > 0 && <Field label={t('inbox.quick_reply')}>
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" value={selectedQuickReply} onChange={event => {
+                    <SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={selectedQuickReply} onChange={event => {
                         setSelectedQuickReply(event.target.value);
                         const quickReply = quickReplies.find(item => String(item.id) === event.target.value);
                         if (quickReply) {
@@ -84,7 +85,7 @@ function Detail({ conversation, messages, notes, users, windowOpen, quickReplies
                     }}>
                         <option value="">{t('inbox.select_quick_reply')}</option>
                         {quickReplies.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-                    </select>
+                    </SearchableSelect>
                 </Field>}
                 <Field label={t('inbox.reply')} error={reply.errors.body && t(reply.errors.body)}><textarea className="min-h-24 rounded-lg border border-border bg-card p-3" value={reply.data.body} onChange={event => reply.setData('body', event.target.value)} maxLength={4096} required disabled={!windowOpen} /></Field>
                 <Button disabled={!windowOpen || reply.processing}>{t('inbox.send')}</Button>
@@ -116,8 +117,8 @@ export default function Inbox({ conversations, selected, messages, notes, users,
             <Panel title={t('inbox.conversations')}>
                 <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); filter.get(selected ? `/inbox/${selected.id}` : '/inbox'); }}>
                     <Field label={t('inbox.search')} error={filter.errors.search}><input className="h-10 rounded-lg border border-border bg-background px-3" maxLength={100} value={filter.data.search} onChange={event => filter.setData('search', event.target.value)} /></Field>
-                    <Field label={t('inbox.status')} error={filter.errors.status}><select className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.status} onChange={event => filter.setData('status', event.target.value)}><option value="">{t('inbox.all_statuses')}</option><option value="open">{t('inbox.open')}</option><option value="closed">{t('inbox.closed')}</option></select></Field>
-                    <Field label={t('inbox.assignee')} error={filter.errors.assignee}><select className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.assignee} onChange={event => filter.setData('assignee', event.target.value)}><option value="">{t('inbox.all_assignees')}</option><option value="mine">{t('inbox.assigned_to_me')}</option><option value="unassigned">{t('inbox.unassigned')}</option></select></Field>
+                    <Field label={t('inbox.status')} error={filter.errors.status}><SearchableSelect className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.status} onChange={event => filter.setData('status', event.target.value)}><option value="">{t('inbox.all_statuses')}</option><option value="open">{t('inbox.open')}</option><option value="closed">{t('inbox.closed')}</option></SearchableSelect></Field>
+                    <Field label={t('inbox.assignee')} error={filter.errors.assignee}><SearchableSelect className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.assignee} onChange={event => filter.setData('assignee', event.target.value)}><option value="">{t('inbox.all_assignees')}</option><option value="mine">{t('inbox.assigned_to_me')}</option><option value="unassigned">{t('inbox.unassigned')}</option></SearchableSelect></Field>
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filter.data.unread === '1'} onChange={event => filter.setData('unread', event.target.checked ? '1' : '')} />{t('inbox.unread_only')}</label>
                     <Button disabled={filter.processing}>{t('inbox.apply_filters')}</Button>
                 </form>

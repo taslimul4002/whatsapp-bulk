@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { router, usePage } from '@inertiajs/react';
 import { Panel } from '@/components/form';
 import { useTranslation } from '@/hooks/use-translation';
@@ -23,10 +24,10 @@ export default function Dashboard({ broadcastCount, statuses, days, inboxStats }
             </div>
             {inboxStats && <Panel title={t('dashboard.inbox_overview')}>
                 <label className="flex items-center gap-2 text-sm">{t('dashboard.period')}
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" value={days}
+                    <SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={days}
                         onChange={event => router.get('/dashboard', { days: event.target.value }, { preserveState: true, preserveScroll: true })}>
                         {[7, 30, 90].map(value => <option key={value} value={value}>{t('dashboard.days', { count: value })}</option>)}
-                    </select>
+                    </SearchableSelect>
                 </label>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     {([

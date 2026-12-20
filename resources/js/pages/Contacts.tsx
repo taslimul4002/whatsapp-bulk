@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Link, router, useForm } from '@inertiajs/react';
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import { CalendarDays, Download, Filter, MoreHorizontal, Plus, Search, SlidersHorizontal, Tags, Trash2, Upload, X } from 'lucide-react';
@@ -238,11 +239,11 @@ function ContactList({ base, contacts, tags, filters, onEdit }: { base: string; 
             </label>
             <label className="relative">
                 <span className="sr-only">{t('contacts.filter_tag')}</span>
-                <Filter size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <select aria-label={t('contacts.filter_tag')} className="h-10 min-w-40 rounded-xl border border-border bg-card ps-9 pe-3 text-sm text-foreground shadow-sm" value={tag} onChange={event => setTag(event.target.value)}>
+                <Filter size={16} className="pointer-events-none absolute start-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground" />
+                <SearchableSelect aria-label={t('contacts.filter_tag')} className="h-10 min-w-40 rounded-xl border border-border bg-card ps-9 pe-3 text-sm text-foreground shadow-sm" value={tag} onChange={event => setTag(event.target.value)}>
                     <option value="">{t('contacts.all_tags')}</option>
                     {tags.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </select>
+                </SearchableSelect>
             </label>
             <Button type="submit" variant="outline" size="icon" aria-label={t('contacts.search')}><Search size={17} /></Button>
         </form>

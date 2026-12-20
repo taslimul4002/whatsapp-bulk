@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { Field, Panel } from '@/components/form';
@@ -28,18 +29,18 @@ export default function InboxPreferences({ preferences }: { preferences: InboxPr
         <Panel title={t('inbox_preferences.title')}>
             <form className="flex flex-col items-start gap-4" onSubmit={submit}>
                 <Field label={t('inbox_preferences.default_status')} error={form.errors.default_status}>
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.default_status} onChange={event => form.setData('default_status', event.target.value as InboxPreferences['default_status'])}>
+                    <SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.default_status} onChange={event => form.setData('default_status', event.target.value as InboxPreferences['default_status'])}>
                         <option value="all">{t('inbox.all_statuses')}</option>
                         <option value="open">{t('inbox.open')}</option>
                         <option value="closed">{t('inbox.closed')}</option>
-                    </select>
+                    </SearchableSelect>
                 </Field>
                 <Field label={t('inbox_preferences.default_assignee')} error={form.errors.default_assignee}>
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.default_assignee} onChange={event => form.setData('default_assignee', event.target.value as InboxPreferences['default_assignee'])}>
+                    <SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.default_assignee} onChange={event => form.setData('default_assignee', event.target.value as InboxPreferences['default_assignee'])}>
                         <option value="all">{t('inbox.all_assignees')}</option>
                         <option value="mine">{t('inbox.assigned_to_me')}</option>
                         <option value="unassigned">{t('inbox.unassigned')}</option>
-                    </select>
+                    </SearchableSelect>
                 </Field>
                 <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={form.data.unread_only} onChange={event => form.setData('unread_only', event.target.checked)} />

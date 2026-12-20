@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Link, router, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
@@ -63,9 +64,9 @@ export default function BillingSettings({ plans, purchases, ledger, transactions
         <Panel title={t('billing.purchase')}>
             <form onSubmit={buy} className="flex flex-col gap-4">
                 <Field label={t('billing.package')} error={purchase.errors.plan_id}>
-                    <select className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.plan_id} onChange={e => purchase.setData(data => ({ ...data, plan_id: e.target.value, request_id: crypto.randomUUID() }))}>
+                    <SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" required value={purchase.data.plan_id} onChange={e => purchase.setData(data => ({ ...data, plan_id: e.target.value, request_id: crypto.randomUUID() }))}>
                         <option value="">{t('billing.select')}</option>{plans.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name} — {money(p.price_cents)} — {p.credits}</option>)}
-                    </select>
+                    </SearchableSelect>
                 </Field>
                 <Button className="self-start" disabled={purchase.processing}>{t('billing.pay')}</Button>
             </form>

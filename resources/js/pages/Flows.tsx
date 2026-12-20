@@ -1,3 +1,4 @@
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import { Field, Input, Panel } from '@/components/form';
@@ -123,11 +124,11 @@ function FlowEditor({ flow, assignees, hasAccount }: { flow: Flow | null; assign
                         <Input maxLength={120} value={form.data.name} onChange={event => form.setData('name', event.target.value)} required />
                     </Field>
                     <Field label={t('flows.trigger')} error={form.errors.trigger_type}>
-                        <select className={selectClass} value={form.data.trigger_type}
+                        <SearchableSelect className={selectClass} value={form.data.trigger_type}
                             onChange={event => form.setData('trigger_type', event.target.value as Flow['trigger_type'])}>
                             <option value="inbound">{t('flows.trigger_inbound')}</option>
                             <option value="keyword">{t('flows.trigger_keyword')}</option>
-                        </select>
+                        </SearchableSelect>
                     </Field>
                     {form.data.trigger_type === 'keyword' && <Field label={t('flows.keyword')} error={form.errors.trigger_keyword}>
                         <Input maxLength={64} value={form.data.trigger_keyword} onChange={event => form.setData('trigger_keyword', event.target.value)} required />
@@ -158,13 +159,13 @@ function FlowEditor({ flow, assignees, hasAccount }: { flow: Flow | null; assign
                                     <h4 className="font-semibold">{stepLabel(node)}</h4>
                                     <div className="flex items-center gap-2">
                                         <Field label={t('flows.node_type')}>
-                                            <select className={selectClass} value={node.type}
+                                            <SearchableSelect className={selectClass} value={node.type}
                                                 onChange={event => changeNodeType(node, event.target.value as NodeType)}>
                                                 <option value="message">{t('flows.message_type')}</option>
                                                 <option value="choice">{t('flows.choice_type')}</option>
                                                 <option value="handoff">{t('flows.handoff_type')}</option>
                                                 <option value="end">{t('flows.end_type')}</option>
-                                            </select>
+                                            </SearchableSelect>
                                         </Field>
                                         <Button type="button" variant="outline" disabled={form.data.nodes.length <= 1}
                                             onClick={() => removeNode(node.id)}>{t('flows.remove')}</Button>
@@ -181,13 +182,13 @@ function FlowEditor({ flow, assignees, hasAccount }: { flow: Flow | null; assign
 
                                 {node.type === 'message' && (
                                     <Field label={t('flows.next')} error={form.errors[`nodes.${index}.next`]}>
-                                        <select className={selectClass} value={node.next ?? ''}
+                                        <SearchableSelect className={selectClass} value={node.next ?? ''}
                                             onChange={event => updateNode(node.id, { next: event.target.value || null })}>
                                             <option value="">{t('flows.complete')}</option>
                                             {form.data.nodes.filter(target => target.id !== node.id).map(target => (
                                                 <option key={target.id} value={target.id}>{stepLabel(target)}</option>
                                             ))}
-                                        </select>
+                                        </SearchableSelect>
                                     </Field>
                                 )}
 
@@ -201,12 +202,12 @@ function FlowEditor({ flow, assignees, hasAccount }: { flow: Flow | null; assign
                                                     <Input maxLength={80} value={option.label} onChange={event => updateOption(node, optionIndex, { label: event.target.value })} />
                                                 </Field>
                                                 <Field label={t('flows.route_to')} error={form.errors[`nodes.${index}.options.${optionIndex}.next`]}>
-                                                    <select className={selectClass} value={option.next} onChange={event => updateOption(node, optionIndex, { next: event.target.value })}>
+                                                    <SearchableSelect className={selectClass} value={option.next} onChange={event => updateOption(node, optionIndex, { next: event.target.value })}>
                                                         <option value="">{t('flows.no_target')}</option>
                                                         {form.data.nodes.filter(target => target.id !== node.id).map(target => (
                                                             <option key={target.id} value={target.id}>{stepLabel(target)}</option>
                                                         ))}
-                                                    </select>
+                                                    </SearchableSelect>
                                                 </Field>
                                                 <Button type="button" variant="outline" disabled={node.options.length <= 2}
                                                     onClick={() => updateNode(node.id, { options: node.options.filter((_, current) => current !== optionIndex) })}>
@@ -223,11 +224,11 @@ function FlowEditor({ flow, assignees, hasAccount }: { flow: Flow | null; assign
 
                                 {node.type === 'handoff' && (
                                     <Field label={t('flows.assign_to')} error={form.errors[`nodes.${index}.assigned_to`]}>
-                                        <select className={selectClass} value={node.assigned_to ?? ''}
+                                        <SearchableSelect className={selectClass} value={node.assigned_to ?? ''}
                                             onChange={event => updateNode(node.id, { assigned_to: event.target.value ? Number(event.target.value) : null })}>
                                             <option value="">{t('flows.no_assignment')}</option>
                                             {assignees.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
-                                        </select>
+                                        </SearchableSelect>
                                     </Field>
                                 )}
                             </article>
