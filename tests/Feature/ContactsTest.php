@@ -207,6 +207,50 @@ test('csv import updates matching contacts but preserves consent and rejects inv
     expect($output)->toContain('Updated')->toContain("'+966501234567")->toContain("'=SUM(1,1)")->toContain('Other contact')->not->toContain('Bad');
 });
 
+test('csv imports support optional contact columns and existing tags without changing consent', function () {
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => Permissions::Contacts]);
+    $contact = Contact::factory()->create([
+        'name' => 'Original',
+        'phone' => '+966501234567',
+        'email' => 'old@example.com',
+        'company' => 'Old company',
+        'opted_in' => false,
+    ]);
+    $vip = ContactTag::factory()->create(['name' => 'VIP']);
+    $priority = ContactTag::factory()->create(['name' => 'Priority']);
+    $contact->tags()->attach($vip);
+    $csv = "phone,name,email,company,tags\n+966501234567,Updated,new@example.com,New company,\"VIP, Priority\"\n+966501234568,,,,\n";
+    $base = '/contacts/import';
+
+    $this->actingAs($user)->post($base, [
+        'file' => UploadedFile::fake()->createWithContent('contacts.csv', $csv),
+    ])->assertSessionHasNoErrors();
+
+    expect($contact->fresh()->name)->toBe('Updated');
+    expect($contact->fresh()->email)->toBe('new@example.com');
+    expect($contact->fresh()->company)->toBe('New company');
+    expect($contact->fresh()->opted_in)->toBeFalse();
+    expect($contact->tags()->pluck('contact_tags.id')->sort()->values()->all())->toBe([$vip->id, $priority->id]);
+    $created = Contact::query()->where('phone', '+966501234568')->firstOrFail();
+    expect($created->name)->toBe('+966501234568');
+    expect($created->email)->toBeNull();
+    expect($created->opted_in)->toBeFalse();
+
+    $invalidTags = "phone,name,company,tags\n+966501234567,Changed,Changed,VIP\n+966501234569,Invalid,,Missing\n";
+    $this->post($base, [
+        'file' => UploadedFile::fake()->createWithContent('contacts.csv', $invalidTags),
+    ])->assertSessionHasErrors(['file' => 'contacts.unknown_tags']);
+
+    expect($contact->fresh()->name)->toBe('Updated');
+    $this->assertDatabaseMissing('contacts', ['phone' => '+966501234569']);
+
+    $missingPhone = "name,email\nJane,jane@example.com\n";
+    $this->post($base, [
+        'file' => UploadedFile::fake()->createWithContent('contacts.csv', $missingPhone),
+    ])->assertSessionHasErrors(['file' => 'contacts.invalid_csv_headers']);
+});
+
 test('xlsx import and export use real spreadsheets and reject formulas', function () {
     $user = User::factory()->create();
     $user->permissions()->create(['permission' => Permissions::Contacts]);

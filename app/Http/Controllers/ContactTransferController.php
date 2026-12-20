@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Contact;
+use App\Models\ContactTag;
 use App\Support\ContactOptOutService;
 use App\Support\ContactSpreadsheet;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ContactTransferController extends Controller
@@ -18,14 +20,37 @@ class ContactTransferController extends Controller
         $rows = $spreadsheet->read($request->file('file'));
         DB::transaction(function () use ($rows, $request, $optOuts): void {
             foreach ($rows as $row) {
+                $tagIds = [];
+                if (array_key_exists('tags', $row)) {
+                    $tagNames = array_values(array_unique($row['tags']));
+                    $tags = ContactTag::query()->whereIn('name', $tagNames)->get(['id', 'name']);
+                    if ($tags->count() !== count($tagNames)) {
+                        throw ValidationException::withMessages(['file' => 'contacts.unknown_tags']);
+                    }
+                    $tagIds = $tags->modelKeys();
+                }
+
                 $existing = Contact::query()->where('phone', $row['phone'])->first();
                 if ($existing) {
-                    $existing->update(['name' => $row['name'], 'email' => $row['email']]);
+                    $existing->update(array_intersect_key($row, array_flip(['name', 'email', 'company'])));
+                    if (array_key_exists('tags', $row)) {
+                        $existing->tags()->sync($tagIds);
+                    }
                 } else {
-                    if ($row['opted_in']) {
+                    $data = [
+                        'name' => $row['name'],
+                        'phone' => $row['phone'],
+                        'email' => $row['email'] ?? null,
+                        'company' => $row['company'] ?? null,
+                        'opted_in' => $row['opted_in'] ?? false,
+                    ];
+                    if ($data['opted_in']) {
                         $optOuts->recordConsent($row['phone'], $request->user()->isAdmin(), 'file');
                     }
-                    Contact::query()->create($row);
+                    $contact = Contact::query()->create($data);
+                    if (array_key_exists('tags', $row)) {
+                        $contact->tags()->sync($tagIds);
+                    }
                 }
             }
         });

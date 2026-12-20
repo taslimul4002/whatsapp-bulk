@@ -34,7 +34,7 @@ class ContactController extends Controller
         }
 
         return Inertia::render('Contacts', [
-            'contacts' => $contacts->orderBy('name')->orderBy('id')->paginate(25)->withQueryString(),
+            'contacts' => $contacts->orderBy('name')->orderBy('id')->paginate(10)->withQueryString(),
             'groups' => DB::table('contact_groups')->orderBy('name')->get(['id', 'name']),
             'tags' => DB::table('contact_tags')->orderBy('name')->get(['id', 'name']),
             'fields' => DB::table('contact_custom_fields')->orderBy('name')->get(['id', 'name']),

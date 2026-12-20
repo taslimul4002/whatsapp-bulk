@@ -25,6 +25,10 @@ class ContactSpreadsheet
 
         $rows = $extension === 'csv' ? $this->readCsv($file->getRealPath()) : $this->readXlsx($file->getRealPath());
         $headers = array_map(fn ($value) => strtolower(trim((string) $value)), array_shift($rows) ?? []);
+        if ($extension === 'csv') {
+            return $this->readCsvContacts($headers, $rows);
+        }
+
         if ($headers !== self::Headers) {
             throw ValidationException::withMessages(['file' => 'contacts.invalid_headers']);
         }
@@ -59,6 +63,82 @@ class ContactSpreadsheet
             }
             $phones[$phone] = true;
             $result[] = ['name' => $name, 'phone' => $phone, 'email' => $email ?: null, 'opted_in' => $optedIn === '1'];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<int, string>  $headers
+     * @param  array<int, array<int, string|null>>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function readCsvContacts(array $headers, array $rows): array
+    {
+        if (! in_array('phone', $headers, true)
+            || array_diff($headers, ['phone', 'name', 'email', 'company', 'tags', 'opted_in']) !== []
+            || count($headers) !== count(array_unique($headers))) {
+            throw ValidationException::withMessages(['file' => 'contacts.invalid_csv_headers']);
+        }
+
+        $result = [];
+        $phones = [];
+        foreach ($rows as $row) {
+            if (count($row) !== count($headers)) {
+                throw ValidationException::withMessages(['file' => 'contacts.invalid_rows']);
+            }
+
+            $values = array_map(fn ($value) => trim((string) $value), $row);
+            if ($values === array_fill(0, count($headers), '')) {
+                continue;
+            }
+            foreach ($values as &$value) {
+                if (preg_match("/^'(?:\\s*[=+\\-@]|[\\t\\r])/", $value)) {
+                    $value = substr($value, 1);
+                }
+            }
+            unset($value);
+
+            $contact = array_combine($headers, $values);
+            if (! is_array($contact)) {
+                throw ValidationException::withMessages(['file' => 'contacts.invalid_rows']);
+            }
+
+            $phone = $contact['phone'];
+            $name = $contact['name'] ?? '';
+            $name = $name !== '' ? $name : $phone;
+            $email = $contact['email'] ?? '';
+            $company = $contact['company'] ?? '';
+            $optedIn = $contact['opted_in'] ?? '0';
+            $validator = Validator::make(compact('name', 'phone', 'email', 'company', 'optedIn'), [
+                'name' => ['required', 'string', 'max:255'],
+                'phone' => ['required', 'regex:/^\+[1-9][0-9]{6,14}$/'],
+                'email' => ['nullable', 'email', 'max:255'],
+                'company' => ['nullable', 'string', 'max:255'],
+                'optedIn' => ['required', 'in:0,1'],
+            ]);
+            if ($validator->fails() || isset($phones[$phone])) {
+                throw ValidationException::withMessages(['file' => 'contacts.invalid_rows']);
+            }
+
+            $phones[$phone] = true;
+            $importedContact = ['name' => $name, 'phone' => $phone];
+            if (array_key_exists('email', $contact)) {
+                $importedContact['email'] = $email ?: null;
+            }
+            if (array_key_exists('company', $contact)) {
+                $importedContact['company'] = $company ?: null;
+            }
+            if (array_key_exists('opted_in', $contact)) {
+                $importedContact['opted_in'] = $optedIn === '1';
+            }
+            if (array_key_exists('tags', $contact)) {
+                $importedContact['tags'] = array_values(array_unique(array_filter(
+                    array_map('trim', explode(',', $contact['tags'])),
+                    fn (string $tag): bool => $tag !== '',
+                )));
+            }
+            $result[] = $importedContact;
         }
 
         return $result;
