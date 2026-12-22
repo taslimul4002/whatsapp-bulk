@@ -5,10 +5,13 @@ use App\Models\Contact;
 use App\Models\ContactTag;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
+use App\Models\WhatsAppTemplate;
 use App\Notifications\InboxAlert;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -115,13 +118,30 @@ test('incoming media is fetched through the authenticated inbox without exposing
     Http::preventStrayRequests();
     Http::fake([
         'graph.facebook.com/*' => Http::response(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 4, 'mime_type' => 'image/png']),
-        'lookaside.fbsbx.com/*' => Http::response('data'),
+        'lookaside.fbsbx.com/*' => Http::sequence()->push('data')->push('data'),
     ]);
     $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png')
         ->assertHeader('X-Content-Type-Options', 'nosniff');
     expect($response->streamedContent())->toBe('data');
+    $download = $this->get($url.'?download=1')->assertOk()->assertHeader('Content-Type', 'image/png');
+    expect($download->headers->get('Content-Disposition'))->toBe('attachment; filename="media-'.$message.'.png"')
+        ->and($download->streamedContent())->toBe('data');
     $this->get("/inbox/$conversation/media/999")->assertNotFound();
-    Http::assertSentCount(2);
+    Http::assertSentCount(4);
+});
+
+test('conversations can be marked pending and filtered by pending status', function () {
+    inboxAccount();
+    incomingInboxMessage('pending-one', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->patch("/inbox/$id", ['status' => 'pending', 'assigned_to' => null])->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('inbox_conversations', ['id' => $id, 'status' => 'pending']);
+    $this->get('/inbox?status=pending')->assertInertia(fn (Assert $page) => $page
+        ->has('conversations.data', 1)->where('conversations.data.0.status', 'pending'));
+    $this->get('/inbox?status=open')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 0));
+    incomingInboxMessage('pending-two', now()->timestamp);
+    $this->assertDatabaseHas('inbox_conversations', ['id' => $id, 'status' => 'open']);
 });
 
 test('media download rejects untrusted provider URLs before sending credentials', function () {
@@ -150,24 +170,31 @@ test('media download rejects truncated data and never renders documents inline',
             'field' => 'messages', 'value' => [
                 'metadata' => ['phone_number_id' => '456'],
                 'messages' => [['id' => 'doc-one', 'from' => '123456789', 'timestamp' => (string) now()->timestamp,
-                    'type' => 'document', 'document' => ['id' => '12345']]],
+                    'type' => 'document', 'document' => ['id' => '12345', 'filename' => '../../Quarterly Report.pdf']]],
             ],
         ]]]],
     ], '123', '456'))->handle();
     $conversation = DB::table('inbox_conversations')->value('id');
     $message = DB::table('inbox_messages')->value('id');
     $url = "/inbox/$conversation/media/$message";
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->get("/inbox/$conversation")->assertInertia(fn (Assert $page) => $page
+        ->where('messages.data.0.media_name', 'Quarterly Report.pdf')
+        ->missing('messages.data.0.provider_id'));
     Http::preventStrayRequests();
     Http::fake([
         'graph.facebook.com/*' => Http::sequence()
             ->push(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 5, 'mime_type' => 'text/html'])
-            ->push(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 4, 'mime_type' => 'text/html']),
-        'lookaside.fbsbx.com/*' => Http::sequence()->push('data')->push('data'),
+            ->push(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 4, 'mime_type' => 'text/html'])
+            ->push(['url' => 'https://lookaside.fbsbx.com/media/12345', 'file_size' => 4, 'mime_type' => 'application/pdf']),
+        'lookaside.fbsbx.com/*' => Http::sequence()->push('data')->push('data')->push('data'),
     ]);
-    $this->actingAs(User::factory()->create(['type' => 'admin']))->get($url)->assertStatus(502);
+    $this->get($url)->assertStatus(502);
     $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/octet-stream');
     expect($response->headers->get('Content-Disposition'))->toStartWith('attachment');
     expect($response->streamedContent())->toBe('data');
+    $pdf = $this->get($url.'?download=1')->assertOk()->assertHeader('Content-Type', 'application/octet-stream');
+    expect($pdf->headers->get('Content-Disposition'))->toBe('attachment; filename="media-'.$message.'.pdf"')
+        ->and($pdf->streamedContent())->toBe('data');
 });
 
 test('incoming events create shared conversations idempotently and reopen only on newer messages', function () {
@@ -203,6 +230,208 @@ test('reply window is enforced and a repeated request does not send twice', func
     DB::table('inbox_conversations')->where('id', $id)->update(['last_customer_at' => now()->subHours(24)]);
     $this->post("/inbox/$id/messages", ['body' => 'Too late', 'request_id' => (string) Str::uuid()])->assertSessionHasErrors('body');
     Http::assertSentCount(1);
+});
+
+test('approved templates render substituted content and send outside the reply window exactly once', function () {
+    inboxAccount();
+    incomingInboxMessage('template-incoming', now()->subDays(2)->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $template = WhatsAppTemplate::factory()->create(['status' => 'APPROVED', 'components' => [
+        ['type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Hello {{1}}'],
+        ['type' => 'BODY', 'text' => 'Order {{1}} for {{2}}'],
+        ['type' => 'FOOTER', 'text' => 'Thank you'],
+    ]]);
+    $payload = ['request_id' => (string) Str::uuid(), 'template_id' => $template->id,
+        'values' => ['header' => ['Alice'], 'body' => ['A-1', 'Alice']]];
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'template-out']]])]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/templates", $payload)->assertSessionHasNoErrors();
+    $this->post("/inbox/$id/templates", $payload)->assertSessionHasNoErrors();
+    Http::assertSentCount(1);
+    Http::assertSent(fn ($request) => $request['type'] === 'template'
+        && $request['template']['components'][1]['parameters'][0]['text'] === 'A-1');
+    $this->assertDatabaseHas('inbox_messages', ['type' => 'template', 'body' => "Hello Alice\nOrder A-1 for Alice\nThank you", 'status' => 'sent']);
+    $this->assertDatabaseCount('credit_ledger', 0);
+    $payload['values']['body'][0] = 'different';
+    $this->post("/inbox/$id/templates", $payload)->assertSessionHasErrors('template_id');
+});
+
+test('template sends reject unavailable templates, missing variables and opted out recipients', function () {
+    inboxAccount();
+    incomingInboxMessage('template-validation', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $template = WhatsAppTemplate::factory()->create(['status' => 'APPROVED', 'components' => [['type' => 'BODY', 'text' => 'Hello {{1}}']]]);
+    $payload = ['request_id' => (string) Str::uuid(), 'template_id' => $template->id, 'values' => ['header' => [], 'body' => []]];
+    Http::preventStrayRequests();
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/templates", $payload)->assertSessionHasErrors('values');
+    $payload['values']['body'] = ['Alice'];
+    $template->update(['status' => 'PAUSED']);
+    $this->post("/inbox/$id/templates", $payload)->assertSessionHasErrors('template_id');
+    $template->update(['status' => 'APPROVED']);
+    DB::table('contact_opt_outs')->insert(['phone' => '+123456789', 'opted_out_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+    $this->post("/inbox/$id/templates", $payload)->assertSessionHasErrors('template_id');
+    Http::assertNothingSent();
+});
+
+test('named template variables and dynamic URL buttons are rendered and sent correctly', function () {
+    inboxAccount();
+    incomingInboxMessage('named-template', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $template = WhatsAppTemplate::factory()->create(['status' => 'APPROVED', 'components' => [
+        ['type' => 'BODY', 'text' => 'Hello {{name}}, order {{order}}'],
+        ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'View order', 'url' => 'https://example.test/{{code}}']]],
+    ]]);
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'named-out']]])]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/templates", [
+        'request_id' => (string) Str::uuid(), 'template_id' => $template->id,
+        'values' => ['header' => [], 'body' => ['{{order}}', '123'], 'buttons' => ['a/b']],
+    ])->assertSessionHasNoErrors();
+    Http::assertSent(fn ($request) => $request['template']['components'][0]['parameters'][0]['parameter_name'] === 'name'
+        && $request['template']['components'][1]['parameters'][0]['parameter_name'] === 'code'
+        && $request['template']['components'][1]['parameters'][0]['text'] === 'a%2Fb');
+    $this->assertDatabaseHas('inbox_messages', ['provider_id' => 'named-out', 'body' => "Hello {{order}}, order 123\nView order"]);
+});
+
+test('attachments upload once and remain available through authenticated private media routes', function () {
+    inboxAccount();
+    incomingInboxMessage('media-incoming', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $disk = 'inbox-'.Str::uuid();
+    Storage::fake($disk);
+    Storage::set('local', Storage::disk($disk));
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=');
+    $file = UploadedFile::fake()->createWithContent('photo.png', $png);
+    $payload = ['request_id' => (string) Str::uuid(), 'body' => 'Caption', 'file' => $file];
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/*/media' => Http::response(['id' => '12345']),
+        'graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'media-out']]]),
+    ]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/media", $payload)->assertSessionHasNoErrors();
+    $this->post("/inbox/$id/media", $payload)->assertSessionHasNoErrors();
+    Http::assertSentCount(2);
+    Http::assertSent(fn ($request) => str_ends_with($request->url(), '/messages')
+        && $request['type'] === 'image' && $request['image']['id'] === '12345' && $request['image']['caption'] === 'Caption');
+    $message = DB::table('inbox_messages')->where('provider_id', 'media-out')->first();
+    expect($message->status)->toBe('sent')->and(Storage::disk($disk)->exists($message->media_path))->toBeTrue();
+    $response = $this->get("/inbox/$id/media/{$message->id}")->assertOk()->assertHeader('Content-Type', 'image/png');
+    expect($response->streamedContent())->toBe($png);
+    $this->get("/inbox/999999/media/{$message->id}")->assertNotFound();
+    $download = $this->get("/inbox/$id/media/{$message->id}?download=1")->assertOk();
+    expect($download->headers->get('Content-Disposition'))->toStartWith('attachment')
+        ->and($download->streamedContent())->toBe($png);
+    $this->actingAs(User::factory()->create())->get("/inbox/$id/media/{$message->id}")->assertForbidden();
+    Storage::disk($disk)->deleteDirectory('inbox-media');
+    rmdir(Storage::disk($disk)->path(''));
+});
+
+test('unsupported attachments are rejected before creating a send', function () {
+    inboxAccount();
+    incomingInboxMessage('bad-media', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    Http::preventStrayRequests();
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/media", [
+        'request_id' => (string) Str::uuid(),
+        'file' => UploadedFile::fake()->createWithContent('script.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+    ])->assertSessionHasErrors('file');
+    Http::assertNothingSent();
+    $this->assertDatabaseCount('inbox_messages', 1);
+});
+
+test('an uncertain template delivery is recorded and never automatically sent again', function () {
+    inboxAccount();
+    incomingInboxMessage('template-uncertain', now()->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $template = WhatsAppTemplate::factory()->create(['status' => 'APPROVED']);
+    $payload = ['request_id' => (string) Str::uuid(), 'template_id' => $template->id, 'values' => ['header' => [], 'body' => []]];
+    Http::fake(['graph.facebook.com/*/messages' => Http::failedConnection()]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/templates", $payload)->assertSessionHasNoErrors();
+    $this->post("/inbox/$id/templates", $payload)->assertSessionHasNoErrors();
+    Http::assertSentCount(1);
+    $this->assertDatabaseHas('inbox_messages', ['request_id' => $payload['request_id'], 'type' => 'template', 'status' => 'review']);
+});
+
+test('media header templates can be sent outside the reply window with no variables', function () {
+    inboxAccount();
+    incomingInboxMessage('template-media-incoming', now()->subDays(2)->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $template = WhatsAppTemplate::factory()->create(['status' => 'APPROVED', 'components' => [
+        ['type' => 'HEADER', 'format' => 'IMAGE'],
+        ['type' => 'BODY', 'text' => 'Welcome'],
+    ]]);
+    $disk = 'inbox-'.Str::uuid();
+    Storage::fake($disk);
+    Storage::set('local', Storage::disk($disk));
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=');
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/*/media' => Http::response(['id' => '45678']),
+        'graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'template-media-out']]]),
+    ]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/templates", [
+        'request_id' => (string) Str::uuid(), 'template_id' => $template->id,
+        'file' => UploadedFile::fake()->createWithContent('welcome.png', $png),
+    ])->assertSessionHasNoErrors();
+    Http::assertSent(fn ($request) => str_ends_with($request->url(), '/messages')
+        && $request['template']['components'][0]['parameters'][0]['image']['id'] === '45678');
+    $message = DB::table('inbox_messages')->where('provider_id', 'template-media-out')->first();
+    expect($message->body)->toBe('Welcome');
+    $response = $this->get("/inbox/$id/media/{$message->id}")->assertOk()->assertHeader('Content-Type', 'image/png');
+    expect($response->streamedContent())->toBe($png);
+    Storage::disk($disk)->deleteDirectory('inbox-media');
+    rmdir(Storage::disk($disk)->path(''));
+});
+
+test('attachments respect the reply window and upload failures are not resent', function () {
+    inboxAccount();
+    incomingInboxMessage('media-failure', now()->subDays(2)->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $disk = 'inbox-'.Str::uuid();
+    Storage::fake($disk);
+    Storage::set('local', Storage::disk($disk));
+    $payload = ['request_id' => (string) Str::uuid(), 'file' => UploadedFile::fake()->createWithContent('notes.txt', 'Hello')];
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/*/media' => Http::response(['error' => ['message' => 'failed']], 400)]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->post("/inbox/$id/media", $payload)->assertSessionHasErrors('body');
+    Http::assertNothingSent();
+    DB::table('inbox_conversations')->where('id', $id)->update(['last_customer_at' => now()]);
+    $this->post("/inbox/$id/media", $payload)->assertSessionHasNoErrors();
+    $this->post("/inbox/$id/media", $payload)->assertSessionHasNoErrors();
+    Http::assertSentCount(1);
+    $this->assertDatabaseHas('inbox_messages', ['request_id' => $payload['request_id'], 'status' => 'failed', 'failure_reason' => 'inbox.upload_failed']);
+    Storage::disk($disk)->deleteDirectory('inbox-media');
+    rmdir(Storage::disk($disk)->path(''));
+});
+
+test('conversation views identify waiting and closing reply windows', function () {
+    inboxAccount();
+    incomingInboxMessage('filter-message', now()->subHours(23)->subMinutes(30)->timestamp);
+    $id = DB::table('inbox_conversations')->value('id');
+    $this->actingAs(User::factory()->create(['type' => 'admin']))->get('/inbox?view=waiting')
+        ->assertInertia(fn (Assert $page) => $page->has('conversations.data', 1));
+    $this->get('/inbox?view=closing')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 1));
+    Http::fake(['graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'filter-out']]])]);
+    $this->post("/inbox/$id/messages", ['body' => 'Reply', 'request_id' => (string) Str::uuid()])->assertSessionHasNoErrors();
+    $this->get('/inbox?view=waiting')->assertInertia(fn (Assert $page) => $page->has('conversations.data', 0));
+});
+
+test('new conversations require contacts access and an opted in contact', function () {
+    inboxAccount();
+    $contact = Contact::factory()->create(['phone' => '+123456789', 'opted_in' => false]);
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    $this->actingAs($user)->get('/inbox/contacts')->assertForbidden();
+    $this->post('/inbox/conversations', ['contact_id' => $contact->id])->assertForbidden();
+    $user->permissions()->create(['permission' => 'contacts.view']);
+    $this->post('/inbox/conversations', ['contact_id' => $contact->id])->assertSessionHasErrors('contact_id');
+    $contact->update(['opted_in' => true]);
+    $this->post('/inbox/conversations', ['contact_id' => $contact->id])->assertSessionHasNoErrors();
+    $this->post('/inbox/conversations', ['contact_id' => $contact->id])->assertSessionHasNoErrors();
+    $this->assertDatabaseCount('inbox_conversations', 1);
+    $contact->update(['opted_in' => false]);
+    $this->post('/inbox/conversations', ['contact_id' => $contact->id])->assertSessionHasNoErrors();
+    $this->get('/inbox/contacts?search=123456')->assertJsonCount(1, 'data');
 });
 
 test('assignment and internal notes require inbox access', function () {

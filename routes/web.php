@@ -80,12 +80,16 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/activity/notifications/{notification}/read', [BroadcastActivityController::class, 'read'])->name('activity.notifications.read');
     });
     Route::prefix('/inbox')->middleware('permission:'.Permissions::Inbox)->group(function (): void {
+        Route::get('/contacts', [InboxController::class, 'contacts'])->name('inbox.contacts');
+        Route::post('/conversations', [InboxController::class, 'start'])->name('inbox.start');
         Route::get('/{conversation?}', [InboxController::class, 'index'])->whereNumber('conversation')->name('inbox.index');
         Route::patch('/{conversation}', [InboxController::class, 'update'])->whereNumber('conversation')->name('inbox.update');
         Route::post('/{conversation}/read', [InboxController::class, 'markRead'])->whereNumber('conversation')->name('inbox.read');
         Route::get('/{conversation}/media/{message}', [InboxController::class, 'media'])->whereNumber(['conversation', 'message'])->name('inbox.media');
         Route::post('/{conversation}/notes', [InboxController::class, 'note'])->whereNumber('conversation')->name('inbox.notes');
         Route::post('/{conversation}/messages', [InboxController::class, 'send'])->whereNumber('conversation')->name('inbox.send');
+        Route::post('/{conversation}/media', [InboxController::class, 'sendMedia'])->whereNumber('conversation')->name('inbox.send-media');
+        Route::post('/{conversation}/templates', [InboxController::class, 'sendTemplate'])->whereNumber('conversation')->name('inbox.send-template');
     });
     Route::prefix('/broadcasts')->middleware('permission:'.Permissions::Broadcasts)->group(function (): void {
         Route::post('/', [BroadcastController::class, 'store'])->name('broadcasts.store');

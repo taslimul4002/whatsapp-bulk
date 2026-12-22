@@ -5,8 +5,10 @@ namespace App\Support;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppEvent;
+use App\Models\WhatsAppTemplate;
 use App\Notifications\InboxAlert;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -87,16 +89,34 @@ class InboxService
         return $this->sendMessage($conversationId, null, $requestId, $body, true);
     }
 
-    private function sendMessage(int $conversationId, ?int $userId, string $requestId, string $body, bool $automation): string
+    public function sendAttachment(int $conversationId, int $userId, string $requestId, string $body, UploadedFile $file): void
     {
-        $claim = DB::transaction(function () use ($conversationId, $userId, $requestId, $body, $automation): array {
+        $this->sendMessage($conversationId, $userId, $requestId, $body, false, 'media', null, $file);
+    }
+
+    /** @param array{template_id: int, values: array<string, list<string>>} $template */
+    public function sendTemplate(int $conversationId, int $userId, string $requestId, array $template, ?UploadedFile $file): void
+    {
+        $this->sendMessage($conversationId, $userId, $requestId, '', false, 'template', $template, $file);
+    }
+
+    /** @param array{template_id: int, values: array<string, list<string>>}|null $template */
+    private function sendMessage(int $conversationId, ?int $userId, string $requestId, string $body, bool $automation, string $kind = 'text', ?array $template = null, ?UploadedFile $file = null): string
+    {
+        $media = $file ? $this->validateMedia($file) : null;
+        $hash = $kind === 'text' ? null : hash('sha256', json_encode([
+            $kind, $body, $template, $media['mime'] ?? null, $media['name'] ?? null,
+            $file ? hash_file('sha256', $file->getRealPath()) : null,
+        ], JSON_THROW_ON_ERROR));
+        $claim = DB::transaction(function () use ($conversationId, $userId, $requestId, $body, $automation, $kind, $template, $media, $hash): array {
             $conversation = DB::table('inbox_conversations')->where('id', $conversationId)->lockForUpdate()->first();
             abort_unless($conversation, 404);
             $existing = DB::table('inbox_messages')->where('request_id', $requestId)->first();
             if ($existing) {
                 $existingUserId = $existing->user_id === null ? null : (int) $existing->user_id;
-                if ((int) $existing->conversation_id !== $conversationId || $existingUserId !== $userId || $existing->body !== $body) {
-                    throw ValidationException::withMessages(['body' => 'inbox.request_conflict']);
+                if ((int) $existing->conversation_id !== $conversationId || $existingUserId !== $userId
+                    || ($kind === 'text' ? $existing->type !== 'text' || $existing->body !== $body : $existing->request_hash !== $hash)) {
+                    throw ValidationException::withMessages([$kind === 'template' ? 'template_id' : 'body' => 'inbox.request_conflict']);
                 }
 
                 return ['status' => $existing->status];
@@ -106,13 +126,13 @@ class InboxService
                 if ($automation) {
                     return ['status' => 'blocked:account_changed'];
                 }
-                throw ValidationException::withMessages(['body' => 'inbox.account_changed']);
+                throw ValidationException::withMessages([$kind === 'template' ? 'template_id' : 'body' => 'inbox.account_changed']);
             }
-            if (! $conversation->last_customer_at || now()->gte(Carbon::parse($conversation->last_customer_at)->addHours(24))) {
+            if ($kind !== 'template' && (! $conversation->last_customer_at || now()->gte(Carbon::parse($conversation->last_customer_at)->addHours(24)))) {
                 if ($automation) {
                     return ['status' => 'blocked:window_closed'];
                 }
-                throw ValidationException::withMessages(['body' => 'inbox.window_closed']);
+                throw ValidationException::withMessages(['body' => 'inbox.window_closed_templates']);
             }
             if ($automation) {
                 $optOut = DB::table('contact_opt_outs')->where('phone', '+'.$conversation->customer_phone)->lockForUpdate()->first();
@@ -120,31 +140,117 @@ class InboxService
                     return ['status' => 'blocked:opted_out'];
                 }
             }
+            $payload = null;
+            $messageType = $kind === 'media' ? $media['type'] : $kind;
+            $messageBody = $body;
+            if ($kind === 'template') {
+                $selected = WhatsAppTemplate::query()->whereKey($template['template_id'])->where('status', 'APPROVED')
+                    ->where('business_account_id', $account->business_account_id)->lockForUpdate()->first();
+                if (! $selected) {
+                    throw ValidationException::withMessages(['template_id' => 'inbox.template_unavailable']);
+                }
+                $optOut = DB::table('contact_opt_outs')->where('phone', '+'.$conversation->customer_phone)->lockForUpdate()->first();
+                if ($optOut && $optOut->opted_in_at === null) {
+                    throw ValidationException::withMessages(['template_id' => 'inbox.contact_opted_out']);
+                }
+                $rendered = app(InboxTemplateRenderer::class)->render($selected, $template['values']);
+                if (($rendered['media_type'] ?? null) !== ($media['type'] ?? null)) {
+                    throw ValidationException::withMessages(['file' => 'inbox.template_media_required']);
+                }
+                $messageBody = $rendered['body'];
+                $payload = [
+                    'name' => $selected->name, 'language' => ['code' => $selected->language],
+                    'components' => $rendered['components'],
+                ];
+            }
             if (DB::table('broadcast_send_attempts')->where('phone_number_id', $account->phone_number_id)->where('created_at', '>', now()->subMinute())->count() >= 60) {
                 if ($automation) {
                     return ['status' => 'blocked:rate_limited'];
                 }
-                throw ValidationException::withMessages(['body' => 'inbox.rate_limited']);
+                throw ValidationException::withMessages([$kind === 'template' ? 'template_id' : 'body' => 'inbox.rate_limited']);
             }
             DB::table('broadcast_send_attempts')->insert(['phone_number_id' => $account->phone_number_id, 'created_at' => now()]);
             $id = DB::table('inbox_messages')->insertGetId([
-                'conversation_id' => $conversationId, 'user_id' => $userId, 'direction' => 'out', 'type' => 'text',
-                'body' => $body, 'request_id' => $requestId, 'status' => 'sending', 'occurred_at' => now(),
+                'conversation_id' => $conversationId, 'user_id' => $userId, 'direction' => 'out', 'type' => $messageType,
+                'body' => $messageBody, 'request_id' => $requestId, 'request_hash' => $hash,
+                'media_name' => $media['name'] ?? null, 'media_mime' => $media['mime'] ?? null,
+                'status' => 'sending', 'occurred_at' => now(),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             DB::table('inbox_conversations')->where('id', $conversationId)->update(['updated_at' => now()]);
 
-            return ['id' => $id, 'account' => $account, 'phone' => $conversation->customer_phone, 'status' => 'sending'];
+            return ['id' => $id, 'account' => $account, 'phone' => $conversation->customer_phone, 'status' => 'sending',
+                'payload' => $payload, 'body' => $messageBody];
         }, 3);
         if ($claim['status'] !== 'sending' || ! isset($claim['id'])) {
             return $claim['status'];
         }
         $account = $claim['account'];
+        $mediaId = null;
+        if ($file && $media) {
+            $path = $file->store('inbox-media', 'local');
+            if ($path === false) {
+                Log::error('Inbox attachment could not be stored.', ['inbox_message_id' => $claim['id']]);
+                DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'failed', 'failure_reason' => 'inbox.upload_failed', 'updated_at' => now()]);
+
+                return 'failed';
+            }
+            DB::table('inbox_messages')->where('id', $claim['id'])->update(['media_path' => $path, 'updated_at' => now()]);
+            $stream = fopen($file->getRealPath(), 'rb');
+            if ($stream === false) {
+                Log::error('Inbox attachment could not be read.', ['inbox_message_id' => $claim['id']]);
+                DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'failed', 'failure_reason' => 'inbox.upload_failed', 'updated_at' => now()]);
+
+                return 'failed';
+            }
+            try {
+                $upload = Http::withToken($account->access_token)->connectTimeout(5)->timeout(120)
+                    ->attach('file', $stream, $media['name'], ['Content-Type' => $media['mime']])
+                    ->post("https://graph.facebook.com/{$account->api_version}/{$account->phone_number_id}/media", [
+                        'messaging_product' => 'whatsapp', 'type' => $media['mime'],
+                    ]);
+            } catch (ConnectionException $exception) {
+                Log::warning('Inbox media upload failed.', ['inbox_message_id' => $claim['id']]);
+                DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'failed', 'failure_reason' => 'inbox.upload_failed', 'updated_at' => now()]);
+
+                return 'failed';
+            } finally {
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
+            }
+            $mediaId = $upload->json('id');
+            if (! $upload->successful() || ! is_string($mediaId) || ! preg_match('/^[0-9]{1,32}$/', $mediaId)) {
+                Log::warning('Inbox media upload was rejected.', ['inbox_message_id' => $claim['id'], 'http_status' => $upload->status()]);
+                DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'failed', 'failure_reason' => 'inbox.upload_failed', 'updated_at' => now()]);
+
+                return 'failed';
+            }
+        }
+        $message = match ($kind) {
+            'template' => ['type' => 'template', 'template' => $claim['payload']],
+            'media' => ['type' => $media['type'], $media['type'] => [
+                'id' => $mediaId,
+                ...($body !== '' ? ['caption' => $body] : []),
+                ...($media['type'] === 'document' ? ['filename' => $media['name']] : []),
+            ]],
+            default => ['type' => 'text', 'text' => ['body' => $body]],
+        };
+        if ($kind === 'template' && $mediaId !== null) {
+            array_unshift($message['template']['components'], ['type' => 'header', 'parameters' => [[
+                'type' => $media['type'], $media['type'] => [
+                    'id' => $mediaId,
+                    ...($media['type'] === 'document' ? ['filename' => $media['name']] : []),
+                ],
+            ]]]);
+        }
+        if ($kind === 'template' && ! $message['template']['components']) {
+            unset($message['template']['components']);
+        }
         try {
             $response = Http::withToken($account->access_token)->connectTimeout(5)->timeout(20)
                 ->post("https://graph.facebook.com/{$account->api_version}/{$account->phone_number_id}/messages", [
-                    'messaging_product' => 'whatsapp', 'to' => $claim['phone'], 'type' => 'text',
-                    'text' => ['body' => $body],
+                    'messaging_product' => 'whatsapp', 'to' => $claim['phone'], ...$message,
                 ]);
         } catch (ConnectionException $exception) {
             Log::warning('Inbox send outcome is unknown.', ['inbox_message_id' => $claim['id']]);
@@ -152,6 +258,7 @@ class InboxService
 
             return 'review';
         }
+
         $providerId = $response->json('messages.0.id');
         if ($response->successful() && is_string($providerId) && $providerId !== '' && strlen($providerId) <= 255) {
             DB::table('inbox_messages')->where('id', $claim['id'])->update(['status' => 'sent', 'provider_id' => $providerId, 'updated_at' => now()]);
@@ -172,6 +279,31 @@ class InboxService
 
             return 'review';
         }
+    }
+
+    /** @return array{type: string, mime: string, name: string} */
+    private function validateMedia(UploadedFile $file): array
+    {
+        $mime = $file->getMimeType();
+        $types = [
+            'image/jpeg' => ['image', 'jpg', 5], 'image/png' => ['image', 'png', 5],
+            'video/mp4' => ['video', 'mp4', 16], 'video/3gpp' => ['video', '3gp', 16],
+            'application/pdf' => ['document', 'pdf', 100], 'text/plain' => ['document', 'txt', 100],
+            'application/msword' => ['document', 'doc', 100],
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => ['document', 'docx', 100],
+            'application/vnd.ms-excel' => ['document', 'xls', 100],
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => ['document', 'xlsx', 100],
+            'application/vnd.ms-powerpoint' => ['document', 'ppt', 100],
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation' => ['document', 'pptx', 100],
+        ];
+        if (! is_string($mime) || ! isset($types[$mime]) || $file->getSize() > $types[$mime][2] * 1024 * 1024) {
+            throw ValidationException::withMessages(['file' => 'inbox.invalid_media']);
+        }
+        $basename = pathinfo(str_replace('\\', '/', $file->getClientOriginalName()), PATHINFO_FILENAME);
+        $basename = trim(preg_replace('/[^\pL\pN _.-]/u', '_', $basename) ?? '', ". \t\n\r\0\x0B");
+        $name = mb_substr($basename !== '' ? $basename : 'attachment', 0, 180).'.'.$types[$mime][1];
+
+        return ['type' => $types[$mime][0], 'mime' => $mime, 'name' => $name];
     }
 
     public function reconcile(string $businessAccountId, string $phoneNumberId, string $providerId): void

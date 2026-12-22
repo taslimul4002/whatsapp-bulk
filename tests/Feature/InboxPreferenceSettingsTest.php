@@ -100,3 +100,15 @@ it('requires inbox permission to view or change inbox preferences', function () 
     ])->assertForbidden();
     $this->assertDatabaseCount('inbox_preferences', 0);
 });
+
+it('allows pending as a personal inbox default', function () {
+    $user = User::factory()->create(['type' => 'admin']);
+    $this->actingAs($user)->put('/settings/inbox', [
+        'default_status' => 'pending',
+        'default_assignee' => 'all',
+        'unread_only' => false,
+    ])->assertSessionHasNoErrors();
+
+    $this->actingAs($user->fresh())->get('/inbox')->assertInertia(fn (Assert $page) => $page
+        ->where('filters.status', 'pending'));
+});

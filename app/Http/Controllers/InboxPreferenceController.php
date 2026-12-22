@@ -27,7 +27,7 @@ class InboxPreferenceController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'default_status' => ['required', Rule::in(['all', 'open', 'closed'])],
+            'default_status' => ['required', Rule::in(['all', 'open', 'pending', 'closed'])],
             'default_assignee' => ['required', Rule::in(['all', 'mine', 'unassigned'])],
             'unread_only' => ['required', 'boolean'],
         ]);

@@ -26,7 +26,7 @@ test('users can switch locales and receive translated inertia props with rtl dir
         ->assertInertia(fn (Assert $page) => $page
             ->component('Profile')
             ->where('locale', 'ar')
-            ->where('translations', ['profile.title' => 'الملف الشخصي']));
+            ->where('translations', fn ($translations) => $translations['profile.title'] === 'الملف الشخصي'));
 });
 
 test('administrators can create and update english and arabic translations', function () {
@@ -46,7 +46,7 @@ test('administrators can create and update english and arabic translations', fun
             ->where('translationEntries.0.key', 'editor.greeting')
             ->where('translationEntries.0.en', 'Hello')
             ->where('translationEntries.0.ar', 'مرحبًا')
-            ->where('translations', ['editor.greeting' => 'Hello', 'translations.title' => 'Translations']));
+            ->where('translations', fn ($translations) => $translations['editor.greeting'] === 'Hello' && $translations['translations.title'] === 'Translations'));
 
     $this->withSession(['locale' => 'ar'])
         ->get('/translations')
@@ -55,7 +55,7 @@ test('administrators can create and update english and arabic translations', fun
             ->component('Translations')
             ->where('translationEntries.0.en', 'Hello')
             ->where('translationEntries.0.ar', 'مرحبًا')
-            ->where('translations', ['editor.greeting' => 'مرحبًا', 'translations.title' => 'الترجمات']));
+            ->where('translations', fn ($translations) => $translations['editor.greeting'] === 'مرحبًا' && $translations['translations.title'] === 'الترجمات'));
 
     $this->put('/translations/editor.greeting', ['en' => 'Welcome', 'ar' => 'أهلًا'])
         ->assertRedirect()
@@ -79,7 +79,7 @@ test('non-administrators cannot view edit or export translations', function () {
     $this->get('/translations/export')->assertForbidden();
     $this->post('/translations', ['key' => 'unauthorized.entry', 'en' => 'Text', 'ar' => 'نص'])->assertForbidden();
 
-    $this->assertDatabaseCount('translations', 0);
+    $this->assertDatabaseMissing('translations', ['key' => 'unauthorized.entry']);
 });
 
 test('administrators can export unicode translations as a locale-specific json download', function () {
@@ -94,7 +94,7 @@ test('administrators can export unicode translations as a locale-specific json d
         ->assertDownload('translations-ar.json')
         ->assertHeader('content-type', 'application/json; charset=utf-8');
     expect(json_decode($response->streamedContent(), true, flags: JSON_THROW_ON_ERROR))
-        ->toBe(['export.greeting' => 'مرحبًا']);
+        ->toHaveKey('export.greeting', 'مرحبًا');
     $this->get('/translations/export?locale=fr')->assertNotFound();
 });
 
@@ -124,4 +124,12 @@ test('database seeding adds both locales and preserves edited translations', fun
     $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'nav.dashboard', 'value' => 'لوحة التحكم']);
     $this->assertDatabaseHas('translations', ['locale' => 'en', 'key' => 'users.view_broadcast_activity', 'value' => 'View broadcast activity']);
     $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'activity.broadcast_notifications', 'value' => 'إشعارات الحملات']);
+});
+
+test('inbox translation migration preserves customized translations', function () {
+    Translation::query()->where('locale', 'en')->where('key', 'inbox.pending')->update(['value' => 'Custom pending']);
+    $migration = require database_path('migrations'.DIRECTORY_SEPARATOR.'2026_12_20_171729_add_inbox_messaging_translations.php');
+    $migration->up();
+    $this->assertDatabaseHas('translations', ['locale' => 'en', 'key' => 'inbox.pending', 'value' => 'Custom pending']);
+    $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'inbox.attach_image', 'value' => 'إرفاق صورة']);
 });

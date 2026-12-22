@@ -7,7 +7,7 @@ import { useTranslation } from '@/hooks/use-translation';
 import SettingsLayout from '@/layouts/settings-layout';
 
 type InboxPreferences = {
-    default_status: 'all' | 'open' | 'closed';
+    default_status: 'all' | 'open' | 'pending' | 'closed';
     default_assignee: 'all' | 'mine' | 'unassigned';
     unread_only: boolean;
 };
@@ -32,6 +32,7 @@ export default function InboxPreferences({ preferences }: { preferences: InboxPr
                     <SearchableSelect className="h-10 rounded-lg border border-border bg-card px-3" value={form.data.default_status} onChange={event => form.setData('default_status', event.target.value as InboxPreferences['default_status'])}>
                         <option value="all">{t('inbox.all_statuses')}</option>
                         <option value="open">{t('inbox.open')}</option>
+                        <option value="pending">{t('inbox.pending')}</option>
                         <option value="closed">{t('inbox.closed')}</option>
                     </SearchableSelect>
                 </Field>
