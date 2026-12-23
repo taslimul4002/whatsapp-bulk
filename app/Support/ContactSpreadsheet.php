@@ -16,14 +16,14 @@ class ContactSpreadsheet
 {
     private const Headers = ['name', 'phone', 'email', 'opted_in'];
 
-    public function read(UploadedFile $file): array
+    public function read(UploadedFile $file, int $maxCsvRows = 5000): array
     {
         $extension = strtolower($file->getClientOriginalExtension());
         if (! in_array($extension, ['csv', 'xlsx'], true)) {
             throw ValidationException::withMessages(['file' => 'contacts.invalid_file']);
         }
 
-        $rows = $extension === 'csv' ? $this->readCsv($file->getRealPath()) : $this->readXlsx($file->getRealPath());
+        $rows = $extension === 'csv' ? $this->readCsv($file->getRealPath(), $maxCsvRows) : $this->readXlsx($file->getRealPath());
         $headers = array_map(fn ($value) => strtolower(trim((string) $value)), array_shift($rows) ?? []);
         if ($extension === 'csv') {
             return $this->readCsvContacts($headers, $rows);
@@ -144,7 +144,7 @@ class ContactSpreadsheet
         return $result;
     }
 
-    private function readCsv(string $path): array
+    private function readCsv(string $path, int $maxRows): array
     {
         $handle = fopen($path, 'rb');
         if ($handle === false) {
@@ -154,7 +154,7 @@ class ContactSpreadsheet
         try {
             while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
                 $rows[] = $row;
-                if (count($rows) > 5001) {
+                if (count($rows) > $maxRows + 1) {
                     throw ValidationException::withMessages(['file' => 'contacts.too_many_rows']);
                 }
             }

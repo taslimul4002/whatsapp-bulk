@@ -5,12 +5,15 @@ namespace App\Support;
 use App\Models\Contact;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class BroadcastService
 {
+    public const MaxRecipients = 10000;
+
     public function create(int $userId, array $data): int
     {
         return DB::transaction(function () use ($userId, $data): int {
@@ -29,17 +32,37 @@ class BroadcastService
             if (! $account || ! $template) {
                 throw ValidationException::withMessages(['template_id' => 'Select an approved template for the configured account.']);
             }
+            $media = $this->media($template, $data, $userId);
             $variables = $this->variables($template);
-            if (count($variables) !== count($data['mapping'])) {
+            if (! array_is_list($data['mapping']) || count($variables) !== count($data['mapping'])) {
                 throw ValidationException::withMessages(['mapping' => 'Map every template variable.']);
             }
+            $customFieldIds = [];
+            foreach ($data['mapping'] as $mapping) {
+                if (in_array($mapping, ['name', 'phone', 'email', 'company'], true)) {
+                    continue;
+                }
+                if (str_starts_with($mapping, 'literal:') && trim(substr($mapping, 8)) !== '') {
+                    continue;
+                }
+                if (preg_match('/^custom:([1-9][0-9]*)$/', $mapping, $matches)) {
+                    $customFieldIds[] = (int) $matches[1];
 
-            $contacts = Contact::query()->where('opted_in', true)
-                ->when($data['audience'] === 'groups', fn ($query) => $query->whereHas('groups', fn ($query) => $query->whereIn('contact_groups.id', $data['classification_ids'])))
-                ->when($data['audience'] === 'tags', fn ($query) => $query->whereHas('tags', fn ($query) => $query->whereIn('contact_tags.id', $data['classification_ids'])))
-                ->orderBy('id')->get();
+                    continue;
+                }
+                throw ValidationException::withMessages(['mapping' => 'Choose a valid source for every template variable.']);
+            }
+            $customFieldIds = array_values(array_unique($customFieldIds));
+            if (DB::table('contact_custom_fields')->whereIn('id', $customFieldIds)->count() !== count($customFieldIds)) {
+                throw ValidationException::withMessages(['mapping' => 'A selected custom field no longer exists.']);
+            }
+
+            $contacts = $this->audience($data)->orderBy('id')->limit(self::MaxRecipients + 1)->get();
             if ($contacts->isEmpty()) {
                 throw ValidationException::withMessages(['audience' => 'No opted-in contacts match this audience.']);
+            }
+            if ($contacts->count() > self::MaxRecipients) {
+                throw ValidationException::withMessages(['audience' => 'A broadcast can have at most 10,000 recipients.']);
             }
 
             $balances = $this->availableBalances();
@@ -55,64 +78,245 @@ class BroadcastService
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             app(BroadcastActivity::class)->created($id, $userId);
-            foreach ($contacts as $contact) {
-                $components = [];
-                foreach ($variables as $index => $variable) {
-                    $value = $data['mapping'][$index] === 'name' ? $contact->name : ($data['mapping'][$index] === 'phone' ? $contact->phone : $contact->email);
-                    if (! is_string($value) || trim($value) === '') {
-                        throw ValidationException::withMessages(['mapping' => 'Every recipient must have a value for each mapped variable.']);
+            foreach ($contacts->chunk(75) as $chunk) {
+                $rows = [];
+                $customValues = DB::table('contact_custom_values')->whereIn('contact_id', $chunk->modelKeys())
+                    ->whereIn('field_id', $customFieldIds)->get(['contact_id', 'field_id', 'value'])->groupBy('contact_id');
+                foreach ($chunk as $contact) {
+                    $components = [];
+                    foreach ($variables as $index => $variable) {
+                        $mapping = $data['mapping'][$index];
+                        $value = match (true) {
+                            str_starts_with($mapping, 'literal:') => substr($mapping, 8),
+                            str_starts_with($mapping, 'custom:') => $customValues->get($contact->id, collect())
+                                ->firstWhere('field_id', (int) substr($mapping, 7))?->value,
+                            default => $contact->{$mapping},
+                        };
+                        if (! is_string($value) || trim($value) === '') {
+                            throw ValidationException::withMessages(['mapping' => 'Every recipient must have a value for each mapped variable.']);
+                        }
+                        $components[$variable['type']][] = [
+                            'type' => 'text',
+                            ...(! ctype_digit($variable['name']) ? ['parameter_name' => $variable['name']] : []),
+                            'text' => str_contains($variable['type'], 'button:') ? rawurlencode($value) : $value,
+                        ];
                     }
-                    $components[$variable][] = ['type' => 'text', 'text' => $value];
+                    $payload = $media['header'] ? [$media['header']] : [];
+                    $cards = $media['carousel'];
+                    foreach ($components as $type => $parameters) {
+                        if (preg_match('/^card:([0-9]+):body$/', $type, $matches)) {
+                            $cards[(int) $matches[1]]['components'][] = ['type' => 'body', 'parameters' => $parameters];
+                        } elseif (preg_match('/^card:([0-9]+):button:([0-9]+)$/', $type, $matches)) {
+                            $cards[(int) $matches[1]]['components'][] = ['type' => 'button', 'sub_type' => 'url', 'index' => $matches[2], 'parameters' => $parameters];
+                        } elseif (preg_match('/^button:([0-9]+)$/', $type, $matches)) {
+                            $payload[] = ['type' => 'button', 'sub_type' => 'url', 'index' => $matches[1], 'parameters' => $parameters];
+                        } else {
+                            $payload[] = ['type' => $type, 'parameters' => $parameters];
+                        }
+                    }
+                    if ($cards) {
+                        $payload[] = ['type' => 'carousel', 'cards' => $cards];
+                    }
+                    $source = $this->takeCredit($balances);
+                    $rows[] = [
+                        'broadcast_id' => $id, 'contact_id' => $contact->id, 'purchase_id' => $source['purchase_id'],
+                        'credit_grant_id' => $source['grant_id'],
+                        'phone' => $contact->phone, 'components' => json_encode($payload, JSON_THROW_ON_ERROR),
+                        'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+                    ];
                 }
-                $payload = [];
-                foreach ($components as $type => $parameters) {
-                    $payload[] = ['type' => $type, 'parameters' => $parameters];
+                DB::table('broadcast_recipients')->insert($rows);
+                $recipients = DB::table('broadcast_recipients')->where('broadcast_id', $id)
+                    ->whereIn('contact_id', $chunk->modelKeys())->get(['id', 'purchase_id', 'credit_grant_id']);
+                $ledger = [];
+                foreach ($recipients as $recipient) {
+                    $ledger[] = [
+                        'purchase_id' => $recipient->purchase_id,
+                        'type' => $recipient->credit_grant_id === null ? 'broadcast_reserve' : 'broadcast_grant_reserve',
+                        'idempotency_key' => 'broadcast:'.$recipient->id.':1:reserve',
+                        'credits' => $recipient->credit_grant_id === null ? -1 : 0,
+                        'created_at' => now(),
+                    ];
                 }
-                $source = $this->takeCredit($balances);
-                $recipientId = DB::table('broadcast_recipients')->insertGetId([
-                    'broadcast_id' => $id, 'contact_id' => $contact->id, 'purchase_id' => $source['purchase_id'],
-                    'credit_grant_id' => $source['grant_id'],
-                    'phone' => $contact->phone, 'components' => json_encode($payload, JSON_THROW_ON_ERROR),
-                    'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
-                ]);
-                DB::table('credit_ledger')->insert([
-                    'purchase_id' => $source['purchase_id'], 'type' => $source['grant_id'] === null ? 'broadcast_reserve' : 'broadcast_grant_reserve',
-                    'idempotency_key' => 'broadcast:'.$recipientId.':1:reserve', 'credits' => $source['grant_id'] === null ? -1 : 0, 'created_at' => now(),
-                ]);
+                DB::table('credit_ledger')->insert($ledger);
             }
 
             return $id;
         }, 3);
     }
 
-    /** @return list<string> */
+    /** @return Builder<Contact> */
+    public function audience(array $data): Builder
+    {
+        $selectedIds = $data['selected_contact_ids'] ?? [];
+        if ($data['audience'] === 'csv') {
+            if (! array_is_list($selectedIds) || count($selectedIds) > self::MaxRecipients) {
+                throw ValidationException::withMessages(['audience' => 'Choose a valid CSV audience.']);
+            }
+            foreach ($selectedIds as $selectedId) {
+                if (! is_int($selectedId) || $selectedId < 1) {
+                    throw ValidationException::withMessages(['audience' => 'Choose a valid CSV audience.']);
+                }
+            }
+            if (count($selectedIds) !== count(array_unique($selectedIds))) {
+                throw ValidationException::withMessages(['audience' => 'Choose a valid CSV audience.']);
+            }
+        }
+        if ($data['audience'] === 'custom' && (! isset($data['custom_field_id'], $data['custom_field_value'])
+            || trim($data['custom_field_value']) === ''
+            || ! DB::table('contact_custom_fields')->where('id', $data['custom_field_id'])->exists())) {
+            throw ValidationException::withMessages(['audience' => 'Choose a valid custom field and value.']);
+        }
+
+        return Contact::query()->where('opted_in', true)
+            ->when($data['audience'] === 'groups', fn ($query) => $query->whereHas('groups', fn ($query) => $query->whereIn('contact_groups.id', $data['classification_ids'])))
+            ->when($data['audience'] === 'tags', fn ($query) => $query->whereHas('tags', fn ($query) => $query->whereIn('contact_tags.id', $data['classification_ids'])))
+            ->when($data['audience'] === 'csv', fn ($query) => $query->whereIntegerInRaw('id', $selectedIds))
+            ->when($data['audience'] === 'custom', fn ($query) => $query->whereExists(fn ($query) => $query
+                ->selectRaw('1')->from('contact_custom_values')->whereColumn('contact_custom_values.contact_id', 'contacts.id')
+                ->where('contact_custom_values.field_id', $data['custom_field_id'])->where('contact_custom_values.value', $data['custom_field_value'])));
+    }
+
+    /** @return array{header: ?array, carousel: array} */
+    private function media(WhatsAppTemplate $template, array $data, int $userId): array
+    {
+        $header = null;
+        $cards = [];
+        foreach ($template->components as $component) {
+            $type = strtoupper($component['type'] ?? '');
+            if ($type === 'HEADER' && strtoupper($component['format'] ?? '') !== 'TEXT') {
+                $header = $this->mediaHeader($component, 'header', $data, $userId);
+            }
+            if ($type !== 'CAROUSEL') {
+                continue;
+            }
+            $templateCards = $component['cards'] ?? null;
+            if (! is_array($templateCards) || ! array_is_list($templateCards) || count($templateCards) < 2 || count($templateCards) > 10 || $cards) {
+                throw ValidationException::withMessages(['template_id' => 'This carousel is not supported.']);
+            }
+            foreach ($templateCards as $index => $card) {
+                if (! is_array($card) || ! is_array($card['components'] ?? null)) {
+                    throw ValidationException::withMessages(['template_id' => 'This carousel is not supported.']);
+                }
+                $cardHeader = null;
+                foreach ($card['components'] ?? [] as $cardComponent) {
+                    $cardType = strtoupper($cardComponent['type'] ?? '');
+                    if ($cardType === 'HEADER') {
+                        if ($cardHeader !== null) {
+                            throw ValidationException::withMessages(['template_id' => 'This carousel is not supported.']);
+                        }
+                        $cardHeader = $this->mediaHeader($cardComponent, 'card:'.$index, $data, $userId);
+                    } elseif (! in_array($cardType, ['BODY', 'BUTTONS'], true)) {
+                        throw ValidationException::withMessages(['template_id' => 'This carousel is not supported.']);
+                    }
+                }
+                if ($cardHeader === null) {
+                    throw ValidationException::withMessages(['template_id' => 'Each carousel card needs a media header.']);
+                }
+                $cards[] = ['card_index' => $index, 'components' => [$cardHeader]];
+            }
+        }
+
+        return ['header' => $header, 'carousel' => $cards];
+    }
+
+    private function mediaHeader(array $component, string $slot, array $data, int $userId): array
+    {
+        $type = strtolower($component['format'] ?? '');
+        if (! in_array($type, $slot === 'header' ? ['image', 'video', 'document'] : ['image', 'video'], true)) {
+            throw ValidationException::withMessages(['template_id' => 'This media format is not supported.']);
+        }
+        $source = $data['media'][$slot] ?? '';
+        if (preg_match('/^asset:([1-9][0-9]*)$/', $source, $matches)) {
+            $asset = DB::table('broadcast_media')->where('id', $matches[1])->where('created_by', $userId)
+                ->where('request_id', $data['request_id'])->where('type', $type)->first();
+            if (! $asset) {
+                throw ValidationException::withMessages(['media' => 'Choose a valid uploaded file for each media slot.']);
+            }
+            $value = ['broadcast_asset_id' => (int) $asset->id];
+        } elseif ($slot === 'header' && filter_var($source, FILTER_VALIDATE_URL) && str_starts_with(strtolower($source), 'https://')
+            && ! parse_url($source, PHP_URL_USER) && ! parse_url($source, PHP_URL_PASS)) {
+            $value = ['link' => $source];
+        } else {
+            throw ValidationException::withMessages(['media' => 'Provide a valid media file or HTTPS header URL. Carousel cards require uploaded files.']);
+        }
+
+        return ['type' => 'header', 'parameters' => [['type' => $type, $type => $value]]];
+    }
+
+    /** @return list<array{type: string, name: string}> */
     public function variables(WhatsAppTemplate $template): array
     {
         $variables = [];
         foreach ($template->components as $component) {
             $type = strtoupper($component['type'] ?? '');
-            if ($type === 'HEADER' && ($component['format'] ?? '') !== 'TEXT') {
-                throw ValidationException::withMessages(['template_id' => 'Media headers are not supported for broadcasts.']);
-            }
-            if (! in_array($type, ['HEADER', 'BODY'], true)) {
-                if ($type === 'BUTTONS' && str_contains(json_encode($component, JSON_THROW_ON_ERROR), '{{')) {
-                    throw ValidationException::withMessages(['template_id' => 'Dynamic buttons are not supported for broadcasts.']);
-                }
-
+            if ($type === 'HEADER' && strtoupper($component['format'] ?? '') !== 'TEXT') {
                 continue;
             }
-            preg_match_all('/\{\{([0-9]+)\}\}/', $component['text'] ?? '', $matches);
-            $numbers = array_values(array_unique(array_map('intval', $matches[1])));
-            sort($numbers);
-            if (($numbers && $numbers !== range(1, count($numbers))) || str_contains(preg_replace('/\{\{[0-9]+\}\}/', '', $component['text'] ?? ''), '{{')) {
-                throw ValidationException::withMessages(['template_id' => 'This template has unsupported variables.']);
-            }
-            foreach ($numbers as $_number) {
-                $variables[] = strtolower($type);
+            if (in_array($type, ['HEADER', 'BODY'], true)) {
+                array_push($variables, ...$this->textVariables($component['text'] ?? '', strtolower($type)));
+            } elseif ($type === 'BUTTONS') {
+                array_push($variables, ...$this->buttonVariables($component, ''));
+            } elseif ($type === 'CAROUSEL') {
+                foreach ($component['cards'] ?? [] as $index => $card) {
+                    foreach ($card['components'] ?? [] as $cardComponent) {
+                        $cardType = strtoupper($cardComponent['type'] ?? '');
+                        if ($cardType === 'BODY') {
+                            array_push($variables, ...$this->textVariables($cardComponent['text'] ?? '', 'card:'.$index.':body'));
+                        } elseif ($cardType === 'BUTTONS') {
+                            array_push($variables, ...$this->buttonVariables($cardComponent, 'card:'.$index.':'));
+                        }
+                    }
+                }
+            } elseif ($type !== 'FOOTER') {
+                throw ValidationException::withMessages(['template_id' => 'This template has unsupported components.']);
             }
         }
 
         return $variables;
+    }
+
+    /** @return list<array{type: string, name: string}> */
+    private function buttonVariables(array $component, string $prefix): array
+    {
+        $variables = [];
+        foreach ($component['buttons'] ?? [] as $index => $button) {
+            $url = $button['url'] ?? '';
+            if (! is_string($url)) {
+                throw ValidationException::withMessages(['template_id' => 'This template has unsupported variables.']);
+            }
+            $found = $this->textVariables($url, $prefix.'button:'.$index);
+            if (($found && (strtoupper($button['type'] ?? '') !== 'URL' || count($found) !== 1))
+                || (! $found && str_contains(json_encode($button, JSON_THROW_ON_ERROR), '{{'))) {
+                throw ValidationException::withMessages(['template_id' => 'This template has unsupported variables.']);
+            }
+            array_push($variables, ...$found);
+        }
+
+        return $variables;
+    }
+
+    /** @return list<array{type: string, name: string}> */
+    private function textVariables(string $text, string $type): array
+    {
+        preg_match_all('/\{\{([a-zA-Z_][a-zA-Z0-9_]*|[0-9]+)\}\}/', $text, $matches);
+        $names = array_values(array_unique($matches[1]));
+        if ($names && ctype_digit($names[0])) {
+            if (count(array_filter($names, ctype_digit(...))) !== count($names)) {
+                throw ValidationException::withMessages(['template_id' => 'This template has unsupported variables.']);
+            }
+            sort($names, SORT_NUMERIC);
+            if (array_map(intval(...), $names) !== range(1, count($names))) {
+                throw ValidationException::withMessages(['template_id' => 'This template has unsupported variables.']);
+            }
+        } elseif (array_filter($names, ctype_digit(...))) {
+            throw ValidationException::withMessages(['template_id' => 'This template has unsupported variables.']);
+        }
+        if (str_contains(preg_replace('/\{\{([a-zA-Z_][a-zA-Z0-9_]*|[0-9]+)\}\}/', '', $text), '{{')) {
+            throw ValidationException::withMessages(['template_id' => 'This template has unsupported variables.']);
+        }
+
+        return array_map(fn ($name) => ['type' => $type, 'name' => $name], $names);
     }
 
     public function fail(int $recipientId, string $error, ?int $expectedCycle = null, ?string $expectedStatus = null, ?int $expectedAttempt = null, ?int $actorId = null): void

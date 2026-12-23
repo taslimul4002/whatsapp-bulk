@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\WhatsAppAccount;
 use App\Support\BroadcastActivity;
+use App\Support\BroadcastMedia;
 use App\Support\BroadcastService;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -12,6 +13,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
@@ -26,6 +28,32 @@ class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
 
     public function handle(BroadcastService $service): void
     {
+        $pending = DB::table('broadcast_recipients')->where('id', $this->recipientId)->where('status', 'pending')->first();
+        if (! $pending || ($pending->next_attempt_at && now()->lt($pending->next_attempt_at))) {
+            return;
+        }
+        $parent = DB::table('broadcasts')->where('id', $pending->broadcast_id)->first();
+        if (! $parent || now()->lt($parent->scheduled_at)) {
+            return;
+        }
+        $components = null;
+        $account = WhatsAppAccount::find(1);
+        if (str_contains($pending->components, '"broadcast_asset_id"') && json_validate($pending->components) && $account
+            && $account->phone_number_id === $parent->phone_number_id && $account->business_account_id === $parent->business_account_id) {
+            try {
+                $components = json_decode($pending->components, true, 512, JSON_THROW_ON_ERROR);
+                $prepared = app(BroadcastMedia::class)->prepare($components, $parent, $account);
+                if ($prepared === null) {
+                    return;
+                }
+                $components = $prepared;
+            } catch (ValidationException $exception) {
+                Log::warning('Broadcast media could not be prepared.', ['recipient_id' => $pending->id]);
+                $service->fail($pending->id, $exception->getMessage(), $pending->cycle, 'pending', $pending->attempts);
+
+                return;
+            }
+        }
         $claim = DB::transaction(function (): ?array {
             $recipient = DB::table('broadcast_recipients')->where('id', $this->recipientId)->lockForUpdate()->first();
             if (! $recipient || $recipient->status !== 'pending' || ($recipient->next_attempt_at && now()->lt($recipient->next_attempt_at))) {
@@ -73,7 +101,7 @@ class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
         $recipient = $claim['recipient'];
         $attempt = $recipient->attempts + 1;
         try {
-            $components = json_decode($recipient->components, true, 512, JSON_THROW_ON_ERROR);
+            $components ??= json_decode($recipient->components, true, 512, JSON_THROW_ON_ERROR);
             try {
                 $response = Http::withToken($account->access_token)->connectTimeout(5)->timeout(20)
                     ->post("https://graph.facebook.com/{$account->api_version}/{$account->phone_number_id}/messages", [

@@ -93,6 +93,11 @@ Route::middleware('auth')->group(function (): void {
     });
     Route::prefix('/broadcasts')->middleware('permission:'.Permissions::Broadcasts)->group(function (): void {
         Route::post('/', [BroadcastController::class, 'store'])->name('broadcasts.store');
+        Route::post('/drafts', [BroadcastController::class, 'saveDraft'])->name('broadcasts.drafts.store');
+        Route::post('/audience/import', [BroadcastController::class, 'importAudience'])->name('broadcasts.audience.import');
+        Route::post('/audience/preview', [BroadcastController::class, 'previewAudience'])->name('broadcasts.audience.preview');
+        Route::post('/media', [BroadcastController::class, 'uploadMedia'])->name('broadcasts.media.upload');
+        Route::get('/media/{media}', [BroadcastController::class, 'previewMedia'])->whereNumber('media')->name('broadcasts.media.preview');
         Route::get('/{broadcast}', [BroadcastController::class, 'show'])->whereNumber('broadcast')->name('broadcasts.show');
         Route::post('/{broadcast}/recipients/{recipient}/retry', [BroadcastController::class, 'retry'])->whereNumber(['broadcast', 'recipient'])->name('broadcasts.retry');
         Route::post('/{broadcast}/recipients/{recipient}/resolve', [BroadcastController::class, 'resolve'])->whereNumber(['broadcast', 'recipient'])->name('broadcasts.resolve');

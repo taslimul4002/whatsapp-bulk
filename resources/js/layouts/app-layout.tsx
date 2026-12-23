@@ -165,7 +165,7 @@ export default function AppLayout({ title, children }: { title: string; children
                         </Button>
                     </div>
                 </header>
-                <main className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-screen-2xl flex-col gap-6 p-4 sm:p-6 lg:p-8">
+                <main className="flex min-h-[calc(100vh-4rem)] w-full min-w-0 flex-col gap-5 p-4 sm:p-5">
                     {
                         flash.success && <div role="status" className="rounded-lg border border-primary bg-card p-3 text-sm">{t(flash.success)}</div>
                     }
