@@ -18,9 +18,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
-        
+
         $middleware->web(append: [SetLocale::class, HandleInertiaRequests::class]);
-        $middleware->validateCsrfTokens(except: ['webhooks/whatsapp', 'webhooks/paypal']);
+        $middleware->validateCsrfTokens(except: ['webhooks/whatsapp']);
         $middleware->alias([
             'admin' => EnsureAdmin::class,
             'permission' => EnsurePermission::class,

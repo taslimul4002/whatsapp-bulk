@@ -1,7 +1,6 @@
 <?php
 
 use App\Jobs\SendBroadcastRecipient;
-use App\Support\BillingService;
 use App\Support\BroadcastActivity;
 use App\Support\BroadcastService;
 use Illuminate\Foundation\Inspiring;
@@ -12,17 +11,6 @@ use Illuminate\Support\Facades\Schedule;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
-
-Artisan::command('billing:expire-credits', function (BillingService $billing): void {
-    DB::table('billing_purchases')->where('status', 'paid')->whereNotNull('expires_at')
-        ->where('expires_at', '<=', now())->orderBy('id')->chunkById(200, function ($purchases) use ($billing): void {
-            foreach ($purchases as $purchase) {
-                $billing->expire($purchase->id);
-            }
-        });
-})->purpose('Record expired credits');
-
-Schedule::command('billing:expire-credits')->everyMinute()->withoutOverlapping();
 
 Artisan::command('broadcasts:dispatch', function (BroadcastService $service, BroadcastActivity $activity): void {
     DB::table('broadcast_recipients')->where('status', 'sending')->where('attempted_at', '<', now()->subMinutes(2))

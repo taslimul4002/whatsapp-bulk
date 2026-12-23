@@ -64,18 +64,17 @@ class SendBroadcastRecipient implements ShouldBeEncrypted, ShouldQueue
                 return null;
             }
             $account = WhatsAppAccount::query()->whereKey(1)->lockForUpdate()->first();
-            $purchase = DB::table('billing_purchases')->where('id', $recipient->purchase_id)->lockForUpdate()->first();
             $contact = DB::table('contacts')->where('id', $recipient->contact_id)->lockForUpdate()->first();
             $optOut = DB::table('contact_opt_outs')->where('phone', $recipient->phone)->lockForUpdate()->first();
             $templateApproved = DB::table('whats_app_templates')->where('business_account_id', $broadcast->business_account_id)
                 ->where('name', $broadcast->template_name)->where('language', $broadcast->template_language)->where('status', 'APPROVED')->lockForUpdate()->first();
             if (! $account || $account->phone_number_id !== $broadcast->phone_number_id || $account->business_account_id !== $broadcast->business_account_id
                 || ! $contact || ! $contact->opted_in || $contact->phone !== $recipient->phone
-                || ($optOut && $optOut->opted_in_at === null) || $purchase->status !== 'paid' || ! $templateApproved) {
+                || ($optOut && $optOut->opted_in_at === null) || ! $templateApproved) {
                 DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['status' => 'sending', 'attempted_at' => now(), 'updated_at' => now()]);
                 app(BroadcastActivity::class)->changed($recipient, 'sending');
 
-                return ['failure' => 'Recipient, account, or credit purchase is no longer eligible.', 'cycle' => $recipient->cycle, 'attempts' => $recipient->attempts];
+                return ['failure' => 'Recipient, account, or template is no longer eligible.', 'cycle' => $recipient->cycle, 'attempts' => $recipient->attempts];
             }
             if (DB::table('broadcast_send_attempts')->where('phone_number_id', $account->phone_number_id)->where('created_at', '>', now()->subMinute())->lockForUpdate()->get(['id'])->count() >= 60) {
                 return null;

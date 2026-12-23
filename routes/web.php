@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\AuthenticatedSessionController;
-use App\Http\Controllers\BillingController;
 use App\Http\Controllers\BroadcastActivityController;
 use App\Http\Controllers\BroadcastController;
 use App\Http\Controllers\ContactClassificationController;
@@ -16,7 +15,6 @@ use App\Http\Controllers\InboxController;
 use App\Http\Controllers\InboxPreferenceController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\NotificationController;
-use App\Http\Controllers\PayPalWebhookController;
 use App\Http\Controllers\PipelineController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QuickReplyController;
@@ -33,7 +31,6 @@ Route::redirect('/', '/dashboard');
 Route::post('/locale/{locale}', [LocaleController::class, 'update'])->name('locale.update');
 Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('whatsapp.webhook');
 Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'receive'])->name('whatsapp.webhook.receive');
-Route::post('/webhooks/paypal', [PayPalWebhookController::class, 'receive'])->name('paypal.webhook');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
@@ -140,14 +137,6 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/settings/api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
         Route::delete('/settings/api-tokens/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');
         Route::get('/dashboard/recipients.csv', [DashboardController::class, 'export'])->name('dashboard.export');
-        Route::get('/settings/billing', [BillingController::class, 'index'])->name('billing.index');
-        Route::post('/settings/billing/plans', [BillingController::class, 'storePlan'])->name('billing.plans.store');
-        Route::put('/settings/billing/plans/{plan}', [BillingController::class, 'updatePlan'])->whereNumber('plan')->name('billing.plans.update');
-        Route::post('/settings/billing/purchases', [BillingController::class, 'purchase'])->name('billing.purchase');
-        Route::post('/settings/billing/purchases/{purchase}/checkout', [BillingController::class, 'checkout'])->whereNumber('purchase')->name('billing.checkout');
-        Route::post('/settings/billing/purchases/{purchase}/capture', [BillingController::class, 'capture'])->whereNumber('purchase')->name('billing.capture');
-        Route::post('/settings/billing/purchases/{purchase}/refund', [BillingController::class, 'refund'])->whereNumber('purchase')->name('billing.refund');
-
         Route::get('/templates', [WhatsAppTemplateController::class, 'index'])->name('templates.index');
         Route::post('/templates', [WhatsAppTemplateController::class, 'store'])->name('templates.store');
         Route::post('/templates/sync', [WhatsAppTemplateController::class, 'sync'])->name('templates.sync');

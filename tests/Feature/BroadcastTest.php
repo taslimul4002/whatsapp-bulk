@@ -7,7 +7,6 @@ use App\Models\ContactGroup;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
-use App\Support\BillingService;
 use App\Support\BroadcastService;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -51,7 +50,7 @@ test('broadcasts require the broadcasts permission', function () {
     $this->assertDatabaseCount('broadcasts', 0);
 });
 
-test('drafts preserve the wizard without reserving credits and are retained after submission', function () {
+test('drafts preserve the wizard and are retained after submission', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true]);
     $draft = [...$data, 'name' => 'Draft campaign', 'mapping' => []];
@@ -387,7 +386,7 @@ test('global dashboard reporting is unavailable to non administrators', function
     $this->get('/dashboard/recipients.csv')->assertRedirect('/login');
 });
 
-test('creation reserves one credit per opted-in recipient and is idempotent', function () {
+test('creation includes opted-in recipients and is idempotent without spending credits', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true, 'name' => 'Alice']);
     Contact::factory()->create(['opted_in' => false]);
@@ -395,11 +394,11 @@ test('creation reserves one credit per opted-in recipient and is idempotent', fu
     $this->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $this->assertDatabaseCount('broadcasts', 1);
     $this->assertDatabaseCount('broadcast_recipients', 1);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
     expect(json_decode(DB::table('broadcast_recipients')->value('components'), true)[0]['parameters'][0]['text'])->toBe('Alice');
 });
 
-test('a broadcast accepts 10000 recipients but rejects a larger audience without reserving credits', function () {
+test('a broadcast accepts 10000 recipients but rejects a larger audience', function () {
     [$admin, $purchase, $data] = broadcastFixture(10000);
     for ($batch = 0; $batch < 100; $batch++) {
         $contacts = [];
@@ -418,14 +417,14 @@ test('a broadcast accepts 10000 recipients but rejects a larger audience without
 
     $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $this->assertDatabaseCount('broadcast_recipients', 10000);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(0);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(10000);
 
     Contact::factory()->create(['opted_in' => true]);
     $data['request_id'] = (string) Str::uuid();
     $this->post('/broadcasts', $data)->assertSessionHasErrors(['audience' => 'A broadcast can have at most 10,000 recipients.']);
     $this->assertDatabaseCount('broadcasts', 1);
     $this->assertDatabaseCount('broadcast_recipients', 10000);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(0);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(10000);
 });
 
 test('broadcasts resolve static and custom contact values in named template variables', function () {
@@ -448,7 +447,7 @@ test('broadcasts resolve static and custom contact values in named template vari
     ]]);
 });
 
-test('missing custom values roll back the entire broadcast and credit reservations', function () {
+test('missing custom values roll back the entire broadcast', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->count(2)->create(['opted_in' => true]);
     $field = DB::table('contact_custom_fields')->insertGetId(['name' => 'Customer code', 'created_at' => now(), 'updated_at' => now()]);
@@ -504,7 +503,7 @@ test('carousel media is uploaded to WhatsApp once and sent with each card', func
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'sent']);
 });
 
-test('a failed media upload fails the recipient and refunds without sending a message', function () {
+test('a failed media upload fails the recipient without sending a message', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     WhatsAppTemplate::query()->whereKey($data['template_id'])->update(['components' => [
         ['type' => 'HEADER', 'format' => 'IMAGE'],
@@ -532,15 +531,28 @@ test('a failed media upload fails the recipient and refunds without sending a me
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
-test('insufficient credits roll back the broadcast', function () {
+test('broadcasts can be created sent and retried without any purchases or credits', function () {
     [$admin, $purchase, $data] = broadcastFixture(1);
+    DB::table('credit_ledger')->where('purchase_id', $purchase)->delete();
+    DB::table('billing_purchases')->where('id', $purchase)->delete();
+    DB::table('billing_plans')->delete();
     Contact::factory()->count(2)->create(['opted_in' => true]);
-    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasErrors('audience');
-    $this->assertDatabaseCount('broadcasts', 0);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
+    $this->assertDatabaseCount('broadcast_recipients', 2);
+    $recipient = DB::table('broadcast_recipients')->first();
+    expect($recipient->purchase_id)->toBeNull();
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'wamid.no-credits']]])]);
+    (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
+    Http::assertSentCount(1);
+    $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'sent']);
+    app(BroadcastService::class)->fail($recipient->id, 'Confirmed failure');
+    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'pending', 'cycle' => 2]);
+    $this->assertDatabaseCount('credit_ledger', 0);
 });
 
-test('duplicate jobs send once and a failed delivery refunds once', function () {
+test('duplicate jobs send once and a confirmed failure can be retried once', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true]);
     $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
@@ -555,10 +567,10 @@ test('duplicate jobs send once and a failed delivery refunds once', function () 
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
     $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
     $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
-test('uncertain send outcomes are held without retrying or refunding', function () {
+test('uncertain send outcomes are held without retrying', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true]);
     $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
@@ -568,7 +580,7 @@ test('uncertain send outcomes are held without retrying or refunding', function 
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
     Http::assertSentCount(1);
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'review']);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
     $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
 });
 
@@ -588,25 +600,7 @@ test('the account limit prevents more than sixty attempts in a rolling minute', 
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipients[1]->id, 'status' => 'pending']);
 });
 
-test('reserved credits remain reserved across expiry and cannot be refunded as a purchase', function () {
-    [$admin, $purchase, $data] = broadcastFixture();
-    Contact::factory()->create(['opted_in' => true]);
-    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
-    $this->post("/settings/billing/purchases/{$purchase}/refund")->assertStatus(409);
-    DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
-    app(BillingService::class)->expire($purchase);
-    $recipient = DB::table('broadcast_recipients')->first();
-    app(BroadcastService::class)->fail($recipient->id, 'Failed');
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(0);
-    $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 1]);
-    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', 1));
-    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasNoErrors();
-    $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 0]);
-    app(BroadcastService::class)->fail($recipient->id, 'Failed again');
-    $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 1]);
-});
-
-test('scheduled recipients are not sent early and opted out recipients are refunded', function () {
+test('scheduled recipients are not sent early and opted out recipients fail', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     $contact = Contact::factory()->create(['opted_in' => true]);
     $data['scheduled_at'] = now()->addHour()->toIso8601String();
@@ -622,7 +616,7 @@ test('scheduled recipients are not sent early and opted out recipients are refun
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
-test('failed webhook delivery is refunded and later delivery reverses the refund only once', function () {
+test('failed webhook delivery is updated when a later delivery is confirmed', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true]);
     $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
@@ -639,7 +633,7 @@ test('failed webhook delivery is refunded and later delivery reverses the refund
     $service->reconcile('wamid.2', '456');
     $service->reconcile('wamid.2', '456');
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'delivered']);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
 test('review resolution requires an administrator and a waiting period', function () {
@@ -721,7 +715,7 @@ test('rate limit responses are delayed and retried at most three times', functio
     expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
-test('a late response from an earlier attempt cannot fail a newer reservation', function () {
+test('a late response from an earlier attempt cannot fail a newer retry', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true]);
     $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
@@ -736,7 +730,7 @@ test('a late response from an earlier attempt cannot fail a newer reservation', 
     });
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'sending', 'cycle' => 2]);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
 test('interrupted sending is marked for review rather than resent', function () {
@@ -749,10 +743,10 @@ test('interrupted sending is marked for review rather than resent', function () 
     $this->artisan('broadcasts:dispatch')->assertSuccessful();
     Queue::assertNothingPushed();
     $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'review']);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
-test('queue worker marks an unexpected send exception for review without refunding or resending', function () {
+test('queue worker marks an unexpected send exception for review without resending', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true]);
     $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
@@ -772,21 +766,22 @@ test('queue worker marks an unexpected send exception for review without refundi
     ]);
     $this->assertDatabaseCount('jobs', 0);
     $this->assertDatabaseCount('failed_jobs', 1);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(1);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
-test('external purchase refunds stop pending sends and do not restore spendable credits', function () {
+test('legacy recipients are sent regardless of their purchase status', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true]);
     $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
     $recipient = DB::table('broadcast_recipients')->first();
-    app(BillingService::class)->recordRefund($purchase, 'external-refund', 100, true);
-    Http::fake();
+    DB::table('broadcast_recipients')->where('id', $recipient->id)->update(['purchase_id' => $purchase]);
+    DB::table('billing_purchases')->where('id', $purchase)->update(['status' => 'refunded']);
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'wamid.legacy']]])]);
     (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
-    Http::assertNothingSent();
-    $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'failed']);
-    $this->assertDatabaseHas('billing_purchases', ['id' => $purchase, 'status' => 'review']);
-    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(0);
+    Http::assertSentCount(1);
+    $this->assertDatabaseHas('broadcast_recipients', ['id' => $recipient->id, 'status' => 'sent']);
+    expect(DB::table('credit_ledger')->where('purchase_id', $purchase)->sum('credits'))->toBe(2);
 });
 
 test('active global opt-outs block sends even if a contact is incorrectly still opted in', function () {
@@ -819,65 +814,14 @@ test('a template without variables is sent without an empty components array', f
     Http::assertSent(fn ($request) => ! array_key_exists('components', $request['template']));
 });
 
-test('a late delivery reverses an expired refund even if its credit was reused', function () {
-    [$admin, $purchase, $data] = broadcastFixture(1);
-    Contact::factory()->create(['opted_in' => true]);
-    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
-    $recipient = DB::table('broadcast_recipients')->first();
-    Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.late']]])]);
-    (new SendBroadcastRecipient($recipient->id))->handle(app(BroadcastService::class));
-    DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
-    app(BroadcastService::class)->fail($recipient->id, 'Delivery failed');
-    $data['request_id'] = (string) Str::uuid();
-    $this->post('/broadcasts', $data)->assertSessionHasNoErrors();
-    $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => 0]);
-    DB::table('whatsapp_events')->insert([
-        'event_key' => str_repeat('c', 64), 'business_account_id' => '123', 'phone_number_id' => '456',
-        'type' => 'status', 'message_id' => 'wamid.late', 'status' => 'delivered', 'event_timestamp' => '123',
-        'payload' => '{}', 'context' => '{}', 'created_at' => now(), 'updated_at' => now(),
-    ]);
-    app(BroadcastService::class)->reconcile('wamid.late', '456');
-    app(BroadcastService::class)->reconcile('wamid.late', '456');
-    $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $recipient->id, 'balance' => -1]);
-    $data['request_id'] = (string) Str::uuid();
-    $this->post('/broadcasts', $data)->assertSessionHasErrors('audience');
-    app(BillingService::class)->recordRefund($purchase, 'late-external-refund', 100, true);
-    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', -1));
-});
+test('billing and paypal endpoints are no longer available', function () {
+    [$admin] = broadcastFixture();
 
-test('external payment refunds revoke reusable expired credits', function () {
-    [$admin, $purchase, $data] = broadcastFixture(1);
-    Contact::factory()->create(['opted_in' => true]);
-    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
-    $recipient = DB::table('broadcast_recipients')->first();
-    DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
-    app(BroadcastService::class)->fail($recipient->id, 'Failed');
-    app(BillingService::class)->recordRefund($purchase, 'expired-external-refund', 100, true);
-    $this->post("/broadcasts/{$recipient->broadcast_id}/recipients/{$recipient->id}/retry")->assertSessionHasErrors('retry');
-    $this->get('/settings/billing')->assertInertia(fn ($page) => $page->where('balance', 0));
-});
-
-test('a reused credit is charged once if a failed delivery is later confirmed', function () {
-    [$admin, $purchase, $data] = broadcastFixture(1);
-    Contact::factory()->create(['opted_in' => true]);
-    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
-    $original = DB::table('broadcast_recipients')->first();
-    DB::table('billing_purchases')->where('id', $purchase)->update(['expires_at' => now()->subSecond()]);
-    app(BroadcastService::class)->fail($original->id, 'Failed');
-    $data['request_id'] = (string) Str::uuid();
-    $this->post('/broadcasts', $data)->assertSessionHasNoErrors();
-    $next = DB::table('broadcast_recipients')->where('id', '!=', $original->id)->first();
-    Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.reused']]])]);
-    (new SendBroadcastRecipient($next->id))->handle(app(BroadcastService::class));
-    app(BroadcastService::class)->fail($next->id, 'Failed again');
-    $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $original->id, 'balance' => 1]);
-    DB::table('whatsapp_events')->insert([
-        'event_key' => str_repeat('d', 64), 'business_account_id' => '123', 'phone_number_id' => '456',
-        'type' => 'status', 'message_id' => 'wamid.reused', 'status' => 'read', 'event_timestamp' => '123',
-        'payload' => '{}', 'context' => '{}', 'created_at' => now(), 'updated_at' => now(),
-    ]);
-    app(BroadcastService::class)->reconcile('wamid.reused', '456');
-    app(BroadcastService::class)->reconcile('wamid.reused', '456');
-    $this->assertDatabaseHas('broadcast_credit_grants', ['source_recipient_id' => $original->id, 'balance' => 0]);
-    $this->assertDatabaseHas('broadcast_recipients', ['id' => $next->id, 'status' => 'read']);
+    $this->actingAs($admin)->get('/settings/billing')->assertNotFound();
+    $this->post('/settings/billing/plans', [])->assertNotFound();
+    $this->post('/settings/billing/purchases', [])->assertNotFound();
+    $this->post('/settings/billing/purchases/1/checkout')->assertNotFound();
+    $this->post('/settings/billing/purchases/1/capture')->assertNotFound();
+    $this->post('/settings/billing/purchases/1/refund')->assertNotFound();
+    $this->postJson('/webhooks/paypal', [])->assertNotFound();
 });
