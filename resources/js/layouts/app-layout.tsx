@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { Activity, Bell, ContactRound, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { Bell, ContactRound, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
@@ -22,13 +22,12 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
     const mainLinks = [
         { label: t('nav.dashboard'), href: '/dashboard', icon: LayoutDashboard, visible: can('dashboard.view') },
         { label: t('inbox.title'), href: '/inbox', icon: MessageCircle, visible: can('inbox.manage') },
-        { label: t('notifications.title'), href: '/notifications', icon: Bell, visible: can('inbox.manage') },
+        { label: t('activity.title'), href: can('inbox.manage') ? '/notifications' : '/activity', icon: Bell, visible: can('inbox.manage') || can('broadcasts.activity.view') },
         { label: t('nav.contacts'), href: '/contacts', icon: ContactRound, visible: can('contacts.view') },
         { label: t('broadcasts.title'), href: '/broadcasts', icon: Megaphone, visible: can('broadcasts.manage') },
     ];
     const managementLinks = [
         { label: t('nav.users'), href: '/users', icon: Users, visible: auth.user?.type === 'admin' },
-        { label: t('activity.log'), href: '/activity', icon: Activity, visible: can('broadcasts.activity.view') },
         { label: t('templates.title'), href: '/templates', icon: MessageCircle, visible: auth.user?.type === 'admin' },
         { label: t('nav.translations'), href: '/translations', icon: Languages, visible: auth.user?.type === 'admin' },
     ];
@@ -39,6 +38,7 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
     const currentUrl = usePage().url.split('?')[0];
     function isActive(href: string) {
         return currentUrl === href
+            || ((href === '/notifications' || href === '/activity') && (currentUrl === '/notifications' || currentUrl === '/activity'))
             || (href === '/settings' && currentUrl.startsWith('/settings/'))
             || (href === '/contacts' && currentUrl.includes('/contacts'))
             || (href === '/broadcasts' && currentUrl.includes('/broadcasts'))
