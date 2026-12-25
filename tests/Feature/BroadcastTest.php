@@ -386,6 +386,29 @@ test('global dashboard reporting is unavailable to non administrators', function
     $this->get('/dashboard/recipients.csv')->assertRedirect('/login');
 });
 
+test('recent dashboard broadcasts require broadcast permission and show current recipient counts', function () {
+    [$admin, $purchase, $data] = broadcastFixture();
+    Contact::factory()->count(3)->create(['opted_in' => true]);
+    $this->actingAs($admin)->post('/broadcasts', $data)->assertSessionHasNoErrors();
+    $recipients = DB::table('broadcast_recipients')->orderBy('id')->pluck('id');
+    DB::table('broadcast_recipients')->where('id', $recipients[0])->update(['status' => 'read']);
+    DB::table('broadcast_recipients')->where('id', $recipients[1])->update(['status' => 'delivered']);
+    DB::table('broadcast_recipients')->where('id', $recipients[2])->update(['status' => 'failed']);
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => Permissions::Dashboard]);
+
+    $this->actingAs($user)->get('/dashboard')->assertInertia(fn ($page) => $page->where('recentBroadcasts', null));
+    $user->permissions()->create(['permission' => Permissions::Broadcasts]);
+    $this->get('/dashboard')->assertInertia(fn ($page) => $page
+        ->has('recentBroadcasts', 1)
+        ->where('recentBroadcasts.0.name', 'News')
+        ->where('recentBroadcasts.0.total', 3)
+        ->where('recentBroadcasts.0.delivered', 2)
+        ->where('recentBroadcasts.0.read', 1)
+        ->where('recentBroadcasts.0.failed', 1)
+        ->where('broadcastCount', 0));
+});
+
 test('creation includes opted-in recipients and is idempotent without spending credits', function () {
     [$admin, $purchase, $data] = broadcastFixture();
     Contact::factory()->create(['opted_in' => true, 'name' => 'Alice']);

@@ -588,3 +588,68 @@ test('dashboard reporting periods filter incoming messages and new conversations
         ->where('inboxStats.incomingMessages', 2));
     $this->get('/dashboard?days=8')->assertSessionHasErrors('days');
 });
+
+test('dashboard message activity groups both directions within the selected period', function () {
+    $this->travelTo(now()->startOfDay()->addHours(12));
+    inboxAccount();
+    incomingInboxMessage('recent-activity', now()->subDay()->timestamp);
+    $conversation = DB::table('inbox_conversations')->first();
+    DB::table('inbox_messages')->insert([
+        ['conversation_id' => $conversation->id, 'direction' => 'out', 'type' => 'text', 'status' => 'sent', 'occurred_at' => now()->subDay(), 'created_at' => now(), 'updated_at' => now()],
+        ['conversation_id' => $conversation->id, 'direction' => 'out', 'type' => 'text', 'status' => 'sent', 'occurred_at' => now()->subDays(8), 'created_at' => now(), 'updated_at' => now()],
+        ['conversation_id' => $conversation->id, 'direction' => 'in', 'type' => 'text', 'status' => 'received', 'occurred_at' => now()->addDay(), 'created_at' => now(), 'updated_at' => now()],
+    ]);
+    $user = User::factory()->create();
+    $user->permissions()->createMany([['permission' => 'dashboard.view'], ['permission' => 'inbox.manage']]);
+
+    $this->actingAs($user)->get('/dashboard?days=7')->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('inboxStats.incomingMessages', 1)
+        ->where('inboxStats.outgoingMessages', 1)
+        ->has('inboxStats.activity', 8)
+        ->where('inboxStats.activity.6.date', now()->subDay()->toDateString())
+        ->where('inboxStats.activity.6.incoming', 1)
+        ->where('inboxStats.activity.6.outgoing', 1)
+        ->where('inboxStats.activity.7.incoming', 0));
+});
+
+test('dashboard reply queue and closing windows use open conversations and inbox permissions', function () {
+    $this->travelTo(now()->startOfDay()->addHours(12));
+    $createConversation = function (string $phone, $lastCustomerAt, string $status = 'open', bool $replied = false): int {
+        $id = DB::table('inbox_conversations')->insertGetId([
+            'business_account_id' => '123', 'phone_number_id' => '456', 'customer_phone' => $phone,
+            'status' => $status, 'last_customer_at' => $lastCustomerAt, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('inbox_messages')->insert([
+            'conversation_id' => $id, 'direction' => 'in', 'type' => 'text', 'status' => 'received',
+            'occurred_at' => $lastCustomerAt, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        if ($replied) {
+            DB::table('inbox_messages')->insert([
+                'conversation_id' => $id, 'direction' => 'out', 'type' => 'text', 'status' => 'sent',
+                'occurred_at' => $lastCustomerAt->copy()->addMinute(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return $id;
+    };
+    $oldest = $createConversation('100', now()->subHours(24));
+    $middle = $createConversation('101', now()->subHours(23)->subMinutes(30));
+    $newest = $createConversation('102', now()->subHours(23));
+    $createConversation('103', now()->subHours(23)->subMinutes(30), replied: true);
+    $createConversation('104', now()->subHours(23)->subMinutes(30), status: 'closed');
+    $createConversation('105', now()->subHours(22));
+    $createConversation('106', now()->subHours(21));
+    $createConversation('107', now()->subHours(20));
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => 'dashboard.view']);
+
+    $this->actingAs($user)->get('/dashboard')->assertInertia(fn (Assert $page) => $page->where('inboxStats', null));
+    $user->permissions()->create(['permission' => 'inbox.manage']);
+    $this->get('/dashboard')->assertInertia(fn (Assert $page) => $page
+        ->where('inboxStats.waitingCount', 6)
+        ->where('inboxStats.closingCount', 3)
+        ->has('inboxStats.waitingConversations', 5)
+        ->where('inboxStats.waitingConversations.0.id', $oldest)
+        ->where('inboxStats.waitingConversations.1.id', $middle)
+        ->where('inboxStats.waitingConversations.2.id', $newest));
+});

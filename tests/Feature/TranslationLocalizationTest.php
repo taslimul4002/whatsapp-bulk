@@ -2,6 +2,7 @@
 
 use App\Models\Translation;
 use App\Models\User;
+use Database\Seeders\TranslationSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -132,4 +133,14 @@ test('inbox translation migration preserves customized translations', function (
     $migration->up();
     $this->assertDatabaseHas('translations', ['locale' => 'en', 'key' => 'inbox.pending', 'value' => 'Custom pending']);
     $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'inbox.attach_image', 'value' => 'إرفاق صورة']);
+});
+
+test('dashboard translation seeding supports both locales and preserves customizations', function () {
+    $this->seed(TranslationSeeder::class);
+    Translation::query()->where('locale', 'en')->where('key', 'dashboard.welcome')->update(['value' => 'Custom welcome']);
+
+    $this->seed(TranslationSeeder::class);
+
+    $this->assertDatabaseHas('translations', ['locale' => 'en', 'key' => 'dashboard.welcome', 'value' => 'Custom welcome']);
+    $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'dashboard.message_activity', 'value' => 'نشاط الرسائل']);
 });

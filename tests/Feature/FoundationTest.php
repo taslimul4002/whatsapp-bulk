@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Contact;
 use App\Models\User;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -78,6 +79,20 @@ test('granted permissions enable global CRM pages', function () {
     $this->get('/settings')->assertOk();
     $this->get('/settings/currency')->assertOk();
     $this->get('/users')->assertForbidden();
+});
+
+test('dashboard contact overview requires contacts permission', function () {
+    Contact::factory()->create(['opted_in' => true]);
+    Contact::factory()->create(['opted_in' => false]);
+    $user = User::factory()->create();
+    $user->permissions()->create(['permission' => Permissions::Dashboard]);
+
+    $this->actingAs($user)->get('/dashboard')->assertInertia(fn (Assert $page) => $page
+        ->where('contactStats', null)->where('inboxStats', null));
+
+    $user->permissions()->create(['permission' => Permissions::Contacts]);
+    $this->get('/dashboard')->assertInertia(fn (Assert $page) => $page
+        ->where('contactStats.total', 2)->where('contactStats.optedIn', 1)->where('inboxStats', null));
 });
 
 test('administrator creation requires an interactive terminal', function () {

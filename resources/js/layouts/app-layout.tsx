@@ -1,5 +1,4 @@
-import { SearchableSelect } from '@/components/ui/searchable-select';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { Activity, Bell, Columns3, ContactRound, GitBranch, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
@@ -8,26 +7,15 @@ import { cn } from '@/lib/utils';
 import type { Shared } from '@/types';
 
 export default function AppLayout({ title, children }: { title: string; children: ReactNode }) {
-    const { auth, flash, locale, currency } = usePage<Shared>().props;
+    const { auth, flash, locale } = usePage<Shared>().props;
     const t = useTranslation();
     const [open, setOpen] = useState(false);
     const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
-    const [currencyPending, setCurrencyPending] = useState(false);
-    const [currencyError, setCurrencyError] = useState('');
     function toggleTheme() {
         const next = !dark;
         setDark(next);
         localStorage.setItem('theme', next ? 'dark' : 'light');
         document.documentElement.classList.toggle('dark', next);
-    }
-    function changeCurrency(code: string) {
-        setCurrencyError('');
-        router.patch('/settings/currency/preference', { currency: code }, {
-            preserveScroll: true,
-            onStart: () => setCurrencyPending(true),
-            onError: errors => setCurrencyError(errors.currency || t('currency.update_failed')),
-            onFinish: () => setCurrencyPending(false),
-        });
     }
     const can = (permission: string) => auth.user?.type === 'admin' || auth.permissions.includes(permission);
     const targetLocale = locale === 'en' ? 'ar' : 'en';
@@ -138,16 +126,6 @@ export default function AppLayout({ title, children }: { title: string; children
                     </div>
                     <div className="flex items-center gap-1 sm:gap-3">
                         <span className="hidden text-sm text-muted-foreground sm:block">{auth.user?.name}</span>
-                        {auth.user?.type === 'admin' && (
-                            <div className="relative">
-                                <SearchableSelect aria-label={t('currency.select')} value={currency.selected} disabled={currencyPending}
-                                    onChange={event => changeCurrency(event.target.value)}
-                                    className="h-10 cursor-pointer rounded-xl border border-border/80 bg-background px-3 text-sm shadow-sm transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10 disabled:opacity-60">
-                                    {currency.available.map(code => <option key={code} value={code}>{code}</option>)}
-                                </SearchableSelect>
-                                {currencyError && <p role="alert" className="absolute end-0 top-full z-30 mt-2 w-64 rounded-xl border border-border bg-card p-3 text-sm text-red-600 shadow-lg">{currencyError}</p>}
-                            </div>
-                        )}
                         <Button type="button" className="cursor-pointer" variant="outline" size="icon" aria-label={t(dark ? 'settings.switch_to_light' : 'settings.switch_to_dark')}
                             title={t(dark ? 'settings.switch_to_light' : 'settings.switch_to_dark')} onClick={toggleTheme}>
                             {dark ? <Sun size={18} /> : <Moon size={18} />}
