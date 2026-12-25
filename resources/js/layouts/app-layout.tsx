@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { Activity, Bell, Columns3, ContactRound, GitBranch, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, ContactRound, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
@@ -24,9 +24,7 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
         { label: t('inbox.title'), href: '/inbox', icon: MessageCircle, visible: can('inbox.manage') },
         { label: t('notifications.title'), href: '/notifications', icon: Bell, visible: can('inbox.manage') },
         { label: t('nav.contacts'), href: '/contacts', icon: ContactRound, visible: can('contacts.view') },
-        { label: t('pipelines.title'), href: '/pipelines', icon: Columns3, visible: can('pipelines.manage') },
         { label: t('broadcasts.title'), href: '/broadcasts', icon: Megaphone, visible: can('broadcasts.manage') },
-        { label: t('flows.title'), href: '/flows', icon: GitBranch, visible: can('flows.manage') },
     ];
     const managementLinks = [
         { label: t('nav.users'), href: '/users', icon: Users, visible: auth.user?.type === 'admin' },
@@ -43,9 +41,7 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
         return currentUrl === href
             || (href === '/settings' && currentUrl.startsWith('/settings/'))
             || (href === '/contacts' && currentUrl.includes('/contacts'))
-            || (href === '/pipelines' && currentUrl.includes('/pipelines'))
             || (href === '/broadcasts' && currentUrl.includes('/broadcasts'))
-            || (href === '/flows' && currentUrl.startsWith('/flows'))
             || (href === '/inbox' && currentUrl.startsWith('/inbox'));
     }
 

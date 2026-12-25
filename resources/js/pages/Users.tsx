@@ -75,7 +75,7 @@ function EditUser({
         <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">{t('users.permissions')}</legend>
             <p className="text-xs text-muted-foreground">{t('users.permissions_help')}</p>
-            {availablePermissions.map(permission => (
+            {availablePermissions.filter(permission => permission !== 'pipelines.manage' && permission !== 'flows.manage').map(permission => (
                 <label key={permission} className="flex items-center gap-2 text-sm">
                     <input  className="cursor-pointer" type="checkbox" checked={form.data.permissions.includes(permission)} onChange={() => togglePermission(permission)} />
                     {permission === 'dashboard.view' ? t('users.view_dashboard')
@@ -83,8 +83,6 @@ function EditUser({
                         : permission === 'broadcasts.manage' ? t('users.manage_broadcasts')
                         : permission === 'broadcasts.activity.view' ? t('users.view_broadcast_activity')
                         : permission === 'inbox.manage' ? t('users.manage_inbox')
-                        : permission === 'pipelines.manage' ? t('users.manage_pipelines')
-                        : permission === 'flows.manage' ? t('users.manage_flows')
                         : permission === 'settings.view' ? t('users.view_settings')
                         : permission}
                 </label>
