@@ -1,7 +1,7 @@
 import { Link, router, useForm, usePage, usePoll } from '@inertiajs/react';
-import { ArrowLeft, FileText, Image, MessageSquare, PanelRight, Paperclip, Plus, Send, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Field, Panel } from '@/components/form';
+import { ArrowLeft, ChevronRight, FileText, Image, MessageSquare, PanelRight, Paperclip, Search, Send, SlidersHorizontal, SquarePen, X } from 'lucide-react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Field } from '@/components/form';
 import { Button } from '@/components/ui/button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useTranslation } from '@/hooks/use-translation';
@@ -63,16 +63,18 @@ function NewConversation({ onClose }: { onClose: () => void }) {
         return () => document.removeEventListener('keydown', closeOnEscape);
     }, [onClose]);
 
-    return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <section role="dialog" aria-modal="true" aria-labelledby="inbox-new-title" className="flex max-h-[85vh] w-full max-w-lg flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-xl">
+    return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <section role="dialog" aria-modal="true" aria-labelledby="inbox-new-title" className="flex max-h-[85vh] w-full max-w-lg flex-col gap-4 overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-xl">
             <div className="flex items-center justify-between gap-3"><h2 id="inbox-new-title" className="text-lg font-semibold">{t('inbox.new_message')}</h2>
                 <Button type="button" variant="ghost" size="icon" aria-label={t('common.close_menu')} onClick={onClose}><X size={18} /></Button>
             </div>
             <p className="text-sm text-muted-foreground">{t('inbox.new_message_help')}</p>
-            <Field label={t('inbox.search')}><input autoFocus className="h-10 rounded-lg border border-border bg-background px-3" value={search} maxLength={100} onChange={event => { setContacts(null); setSearch(event.target.value); setPage(1); }} /></Field>
+            <div className="relative"><Search size={18} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input autoFocus aria-label={t('inbox.search')} placeholder={t('inbox.search')} className="h-11 w-full rounded-xl border border-border bg-muted ps-10 pe-3 outline-primary" value={search} maxLength={100} onChange={event => { setContacts(null); setSearch(event.target.value); setPage(1); }} />
+            </div>
             {error && <p role="alert" className="text-sm text-destructive">{t('inbox.load_contacts_failed')}</p>}
             {form.errors.contact_id && <p role="alert" className="text-sm text-destructive">{t(form.errors.contact_id)}</p>}
-            <div className="min-h-32 overflow-y-auto">
+            <div className="min-h-40 flex-1 overflow-y-auto">
                 {!contacts && !error && <p className="text-sm text-muted-foreground">{t('inbox.loading')}</p>}
                 {contacts && contacts.data.length === 0 && <p className="text-sm text-muted-foreground">{t('inbox.no_contacts')}</p>}
                 {contacts?.data.map(contact => <button key={contact.id} type="button" disabled={form.processing}
@@ -80,9 +82,10 @@ function NewConversation({ onClose }: { onClose: () => void }) {
                     onClick={() => { form.transform(() => ({ contact_id: contact.id })); form.post('/inbox/conversations', { onSuccess: onClose }); }}>
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-medium">{contact.name.charAt(0).toLocaleUpperCase()}</span>
                     <span className="min-w-0"><span className="block truncate font-medium">{contact.name}</span><span className="block text-sm text-muted-foreground" dir="ltr">{contact.phone}</span></span>
+                    <ChevronRight size={18} className="ms-auto shrink-0 text-muted-foreground rtl:rotate-180" />
                 </button>)}
             </div>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
                 <div className="flex gap-3 text-sm">{contacts?.prev_page_url && <button type="button" className="underline" onClick={() => { setContacts(null); setPage(page - 1); }}>{t('billing.previous')}</button>}
                     {contacts?.next_page_url && <button type="button" className="underline" onClick={() => { setContacts(null); setPage(page + 1); }}>{t('billing.next')}</button>}</div>
                 <Button type="button" variant="outline" onClick={onClose}>{t('contacts.cancel')}</Button>
@@ -171,8 +174,9 @@ function MessageBubble({ conversation, message }: { conversation: Conversation; 
     const url = `/inbox/${conversation.id}/media/${message.id}`;
     const image = ['image', 'sticker'].includes(message.type) || (message.type === 'template' && message.media_mime?.startsWith('image/'));
     const video = message.type === 'video' || (message.type === 'template' && message.media_mime?.startsWith('video/'));
-    return <div className={`max-w-[90%] rounded-2xl p-3 sm:max-w-[80%] ${message.direction === 'out' ? 'ms-auto bg-primary/10' : 'me-auto bg-card'}`}>
-        {message.type === 'template' && <p className="mb-2 text-xs font-semibold text-primary">{t('inbox.template')}</p>}
+    const outgoing = message.direction === 'out';
+    return <div className={`max-w-[90%] rounded-2xl p-3 shadow-sm sm:max-w-[80%] ${outgoing ? 'ms-auto rounded-ee-md bg-primary text-primary-foreground' : 'me-auto rounded-es-md border border-border bg-card'}`}>
+        {message.type === 'template' && <p className={`mb-2 inline-flex rounded px-2 py-0.5 text-xs font-semibold ${outgoing ? 'bg-white/20' : 'bg-muted text-primary'}`}>{t('inbox.template')}</p>}
         {message.has_media && <div className="flex flex-col items-start gap-2">
             {image && <img className="max-h-80 max-w-full rounded-lg" loading="lazy" src={url} alt={t('inbox.media')} />}
             {message.type === 'audio' && <audio className="max-w-full" controls preload="none" src={url}>{t('inbox.media')}</audio>}
@@ -182,8 +186,8 @@ function MessageBubble({ conversation, message }: { conversation: Conversation; 
                 <a className="underline" href={`${url}?download=1`} download>{t('inbox.download_media')}</a></div>
         </div>}
         {message.body ? <p dir="auto" className="whitespace-pre-wrap break-words">{message.body}</p> : !message.has_media && <p>{t('inbox.unsupported')} ({message.type})</p>}
-        <p className="mt-1 text-xs text-muted-foreground">{new Date(message.occurred_at).toLocaleString(locale)} · {t(`inbox.message_${message.status}`)}</p>
-        {message.failure_reason && <p role="alert" className="break-words text-xs text-destructive">{t(message.failure_reason)}</p>}
+        <p className={`mt-2 text-end text-xs ${outgoing ? 'text-white/75' : 'text-muted-foreground'}`}>{new Date(message.occurred_at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} · {t(`inbox.message_${message.status}`)}</p>
+        {message.failure_reason && <p role="alert" className={`break-words text-xs ${outgoing ? 'text-white' : 'text-red-600 dark:text-red-400'}`}>{t(message.failure_reason)}</p>}
     </div>;
 }
 
@@ -223,15 +227,16 @@ function ConversationDetail({ conversation, messages, notes, users, windowOpen, 
             setSelectedQuickReply('');
         } });
     }
-    return <div className={`relative grid min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] ${showDetails ? 'xl:grid-cols-[minmax(0,1fr)_18rem]' : 'grid-cols-1'}`}>
-        <header className={`flex flex-wrap items-center gap-3 border-b border-border bg-card p-4 ${showDetails ? 'xl:col-span-2' : ''}`}>
+    const chronologicalMessages = [...messages.data].reverse();
+    return <div className={`relative grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] ${showDetails ? 'xl:grid-cols-[minmax(0,1fr)_18rem]' : 'grid-cols-1'}`}>
+        <header className={`flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-4 ${showDetails ? 'xl:col-span-2' : ''}`}>
             <div className="flex min-w-48 flex-1 items-center gap-3">
                 <Link href={backHref} className="rounded-lg p-2 hover:bg-muted md:hidden" aria-label={t('inbox.back')}><ArrowLeft className="rtl:rotate-180" size={18} /></Link>
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-medium">{(conversation.customer_name || conversation.customer_phone).charAt(0).toLocaleUpperCase()}</span>
                 <div className="min-w-0"><h2 className="truncate font-semibold">{conversation.customer_name || conversation.customer_phone}</h2><p className="text-sm text-muted-foreground" dir="ltr">+{conversation.customer_phone}</p></div>
-                <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label={detailsLabel} title={detailsLabel} aria-expanded={showDetails} aria-controls={showDetails ? 'conversation-details' : undefined} onClick={() => setShowDetails(!showDetails)}><PanelRight className="rtl:scale-x-[-1]" size={18} /></Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="ghost" size="icon" className={showDetails ? 'shrink-0 text-primary' : 'shrink-0'} aria-label={detailsLabel} title={detailsLabel} aria-expanded={showDetails} aria-controls={showDetails ? 'conversation-details' : undefined} onClick={() => setShowDetails(!showDetails)}><PanelRight className="rtl:scale-x-[-1]" size={18} /></Button>
                 <div className="w-36 [&>span]:w-full"><SearchableSelect aria-label={t('inbox.status')} disabled={settingsPending} className="h-10 rounded-lg border border-border bg-card px-3" value={conversation.status} onChange={event => updateSettings(event.target.value, conversation.assigned_to === null ? '' : String(conversation.assigned_to))}>
                     <option value="open">{t('inbox.open')}</option><option value="pending">{t('inbox.pending')}</option><option value="closed">{t('inbox.closed')}</option>
                 </SearchableSelect></div>
@@ -241,16 +246,24 @@ function ConversationDetail({ conversation, messages, notes, users, windowOpen, 
             </div>
             {settingsError && <p role="alert" className="w-full text-sm text-destructive">{t(settingsError)}</p>}
         </header>
-        <section className={`flex min-w-0 flex-col border-border ${showDetails ? 'xl:border-e' : ''}`}>
+        <section className={`flex min-h-0 min-w-0 flex-col border-border ${showDetails ? 'xl:border-e' : ''}`}>
             <div ref={messageList} onScroll={event => {
                 const element = event.currentTarget;
                 followMessages.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-            }} className="flex min-h-72 flex-1 flex-col gap-3 overflow-y-auto bg-muted/40 p-4 lg:max-h-[55vh]">
+            }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-background p-4 sm:px-6">
                 {isUnread(conversation) && <div><Button variant="outline" type="button" onClick={() => router.post(`/inbox/${conversation.id}/read`, { message_id: conversation.last_incoming_message_id }, { preserveScroll: true })}>{t('inbox.mark_read_shared')}</Button></div>}
                 <Navigation page={messages} />
-                {[...messages.data].reverse().map(message => <MessageBubble key={message.id} conversation={conversation} message={message} />)}
+                {chronologicalMessages.map((message, index) => {
+                    const date = new Date(message.occurred_at).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
+                    const previous = chronologicalMessages[index - 1];
+                    const previousDate = previous && new Date(previous.occurred_at).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
+                    return <Fragment key={message.id}>
+                        {date !== previousDate && <div className="mx-auto rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">{date}</div>}
+                        <MessageBubble conversation={conversation} message={message} />
+                    </Fragment>;
+                })}
             </div>
-            <div className="flex flex-col gap-3 border-t border-border bg-card p-4">
+            <div className="flex max-h-[60%] shrink-0 flex-col gap-3 overflow-y-auto border-t border-border bg-card p-4">
                 <p className="text-xs text-muted-foreground">{windowOpen ? t('inbox.window_open') : t('inbox.window_closed_templates')}</p>
                 {showTemplates ? <TemplateComposer conversation={conversation} templates={templates} onClose={() => setShowTemplates(false)} /> : <form className="flex flex-col gap-2" onSubmit={send}>
                     {quickReplies.length > 0 && <Field label={t('inbox.quick_reply')}><SearchableSelect className="h-10 rounded-lg border border-border bg-background px-3" value={selectedQuickReply} onChange={event => {
@@ -278,8 +291,8 @@ function ConversationDetail({ conversation, messages, notes, users, windowOpen, 
             </div>
         </section>
         {showDetails && <aside id="conversation-details" className="absolute inset-y-0 end-0 z-20 flex w-full max-w-72 min-w-0 flex-col gap-4 overflow-y-auto border-s border-border bg-card p-4 shadow-xl xl:static xl:w-auto xl:max-w-none xl:border-0 xl:shadow-none">
-            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-semibold">{conversation.customer_name || conversation.customer_phone}</h3><p className="text-sm text-muted-foreground" dir="ltr">+{conversation.customer_phone}</p></div>
-                <Button type="button" variant="ghost" size="icon" className="shrink-0 xl:hidden" aria-label={t('common.close_menu')} onClick={() => setShowDetails(false)}><X size={18} /></Button></div>
+            <div className="relative flex flex-col items-center gap-3 pt-2 text-center"><span className="flex size-16 items-center justify-center rounded-full bg-muted text-xl font-semibold">{(conversation.customer_name || conversation.customer_phone).charAt(0).toLocaleUpperCase()}</span><div className="min-w-0"><h3 className="truncate font-semibold">{conversation.customer_name || conversation.customer_phone}</h3><p className="mt-2 text-sm text-muted-foreground" dir="ltr">+{conversation.customer_phone}</p></div>
+                <Button type="button" variant="ghost" size="icon" className="absolute end-0 top-0 shrink-0 xl:hidden" aria-label={t('common.close_menu')} onClick={() => setShowDetails(false)}><X size={18} /></Button></div>
             {canViewContacts && <div className="flex flex-col gap-2 border-t border-border pt-4">
                 <h3 className="font-semibold">{t('inbox.matching_contacts')}</h3>
                 <p className="text-sm text-muted-foreground">{t('inbox.matching_contacts_help')}</p>
@@ -324,49 +337,55 @@ export default function Inbox({ conversations, selected, messages, notes, users,
         router.get(selected ? `/inbox/${selected.id}` : '/inbox', next, { preserveState: true, preserveScroll: true, replace: true });
     }
     usePoll(10000, { only: ['conversations', 'selected', 'messages', 'notes', 'users', 'windowOpen', 'contactMatches', 'canViewContacts', 'templates'] });
-    return <AppLayout title={t('inbox.title')}>
+    const { locale } = usePage<Shared>().props;
+    return <AppLayout title={t('inbox.title')} fullHeight>
+        <div className="inbox-shell flex min-h-0 flex-1 flex-col bg-card">
         {newConversation && <NewConversation onClose={() => setNewConversation(false)} />}
-        <div className="flex min-h-[calc(100vh-12rem)] min-w-0 flex-col rounded-2xl border border-border bg-card">
-            <form className={`${selected ? 'hidden md:flex' : 'flex'} flex-wrap items-end gap-3 border-b border-border p-4`} onSubmit={event => { event.preventDefault(); filter.get(selected ? `/inbox/${selected.id}` : '/inbox'); }}>
-                <div className="min-w-48 flex-1">
-                    <Field label={t('inbox.search')} error={filter.errors.search}><input className="h-10 w-full rounded-lg border border-border bg-background px-3" maxLength={100} value={filter.data.search} onChange={event => filter.setData('search', event.target.value)} /></Field>
+        <div className="flex min-h-0 min-w-0 flex-1">
+            <aside className={`${selected ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col border-border md:w-72 md:border-e lg:w-80`}>
+            <form className="flex flex-col gap-3 border-b border-border p-3" onSubmit={event => { event.preventDefault(); filter.get(selected ? `/inbox/${selected.id}` : '/inbox'); }}>
+                <div className="flex items-center gap-2">
+                    <div className="relative min-w-0 flex-1">
+                        <Search size={18} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                        <input aria-label={t('inbox.search')} placeholder={t('inbox.search')} className="h-10 w-full rounded-xl border border-border bg-muted ps-10 pe-3 text-sm" maxLength={100} value={filter.data.search} onChange={event => filter.setData('search', event.target.value)} />
+                    </div>
+                    <Button type="submit" variant="ghost" size="icon" aria-label={t('inbox.apply_filters')} title={t('inbox.apply_filters')} disabled={filter.processing}><Search size={18} /></Button>
+                    {canViewContacts && <Button type="button" variant="outline" size="icon" aria-label={t('inbox.new_message')} title={t('inbox.new_message')} onClick={() => setNewConversation(true)}><SquarePen size={18} /></Button>}
                 </div>
-                <div className="min-w-48 flex-1 sm:max-w-60">
-                    <Field label={t('inbox.conversation_filter')}><SearchableSelect className="h-10 rounded-lg border border-border bg-background px-3" value={quickFilter} onChange={event => selectQuickFilter(event.target.value)}>
+                {filter.errors.search && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{t(filter.errors.search)}</p>}
+                <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1 [&>span]:w-full">
+                    <SearchableSelect aria-label={t('inbox.conversation_filter')} className="h-9 rounded-lg border border-border bg-card px-3 text-sm" value={quickFilter} onChange={event => selectQuickFilter(event.target.value)}>
                         <option value="all">{t('inbox.all')}</option><option value="unread">{t('inbox.unread')}</option><option value="waiting">{t('inbox.waiting_reply')}</option>
                         <option value="unassigned">{t('inbox.unassigned')}</option><option value="closing">{t('inbox.window_closing')}</option>
                         <option value="open">{t('inbox.open')}</option><option value="pending">{t('inbox.pending')}</option><option value="closed">{t('inbox.closed')}</option>
                         <option value="custom" disabled>{t('inbox.more_filters')}</option>
-                    </SearchableSelect></Field>
+                    </SearchableSelect>
                 </div>
                 <details className="relative">
-                    <summary className="flex h-10 cursor-pointer list-none items-center rounded-lg border border-border px-3 text-sm hover:bg-muted">{t('inbox.more_filters')}</summary>
+                    <summary aria-label={t('inbox.more_filters')} title={t('inbox.more_filters')} className="flex size-9 cursor-pointer list-none items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted"><SlidersHorizontal size={17} /></summary>
                     <div className="absolute end-0 top-full z-30 mt-2 flex w-64 max-w-[calc(100vw-3rem)] flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xl">
                         <Field label={t('inbox.status')} error={filter.errors.status}><SearchableSelect className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.status} onChange={event => filter.setData('status', event.target.value)}><option value="">{t('inbox.all_statuses')}</option><option value="open">{t('inbox.open')}</option><option value="pending">{t('inbox.pending')}</option><option value="closed">{t('inbox.closed')}</option></SearchableSelect></Field>
                         <Field label={t('inbox.assignee')} error={filter.errors.assignee}><SearchableSelect className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.assignee} onChange={event => filter.setData('assignee', event.target.value)}><option value="">{t('inbox.all_assignees')}</option><option value="mine">{t('inbox.assigned_to_me')}</option><option value="unassigned">{t('inbox.unassigned')}</option></SearchableSelect></Field>
                         <Field label={t('inbox.conversation_filter')}><SearchableSelect className="h-10 rounded-lg border border-border bg-background px-3" value={filter.data.view} onChange={event => filter.setData('view', event.target.value)}><option value="">{t('inbox.all')}</option><option value="waiting">{t('inbox.waiting_reply')}</option><option value="closing">{t('inbox.window_closing')}</option></SearchableSelect></Field>
                         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={filter.data.unread === '1'} onChange={event => filter.setData('unread', event.target.checked ? '1' : '')} />{t('inbox.unread_only')}</label>
+                        <Button disabled={filter.processing}>{t('inbox.apply_filters')}</Button>
                     </div>
                 </details>
-                <Button disabled={filter.processing}>{t('inbox.apply_filters')}</Button>
+                </div>
             </form>
-            <div className="flex min-w-0 flex-1">
-            <aside className={`${selected ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col gap-3 border-border p-4 md:w-72 md:border-e lg:w-80`}>
-                <div className="flex items-center justify-between gap-2"><h1 className="text-lg font-semibold">{t('inbox.conversations')}</h1>
-                    {canViewContacts && <Button type="button" variant="outline" size="icon" aria-label={t('inbox.new_message')} title={t('inbox.new_message')} onClick={() => setNewConversation(true)}><Plus size={18} /></Button>}</div>
-                <p className="text-xs text-muted-foreground">{t('inbox.shared_help')}</p>
-                <div className="flex flex-col gap-1 overflow-y-auto">
-                    {conversations.data.length === 0 && <p className="text-sm text-muted-foreground">{t('inbox.empty')}</p>}
-                    {conversations.data.map(item => <Link key={item.id} href={`/inbox/${item.id}${query ? `?${query}` : ''}`} className={`flex gap-3 rounded-lg p-3 hover:bg-muted ${selected?.id === item.id ? 'bg-muted' : ''}`}>
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                    {conversations.data.length === 0 && <p className="p-4 text-sm text-muted-foreground">{t('inbox.empty')}</p>}
+                    {conversations.data.map(item => <Link key={item.id} href={`/inbox/${item.id}${query ? `?${query}` : ''}`} className={`flex items-center gap-3 border-b border-border/60 px-3 py-4 hover:bg-muted ${selected?.id === item.id ? 'bg-muted' : ''}`}>
                         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-medium">{(item.customer_name || item.customer_phone).charAt(0).toLocaleUpperCase()}</span>
-                        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{item.customer_name || item.customer_phone} {isUnread(item) && <span className="text-xs text-primary">{t('inbox.unread')}</span>}</span><span dir="auto" className="block truncate text-xs text-muted-foreground">{item.last_message_body || item.customer_phone}</span></span>
+                        <span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold">{item.customer_name || item.customer_phone}</span><time className="shrink-0 text-xs text-muted-foreground" dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleDateString(locale, { month: 'short', day: 'numeric' })}</time></span><span className="mt-1 flex items-center gap-2"><span dir="auto" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.last_message_body || item.customer_phone}</span>{isUnread(item) && <span className="size-2 shrink-0 rounded-full bg-primary" title={t('inbox.unread')} aria-label={t('inbox.unread')} />}</span></span>
                     </Link>)}
                 </div>
-                <Navigation page={conversations} />
+                <div className="p-3"><Navigation page={conversations} /></div>
             </aside>
             {selected && messages && notes ? <ConversationDetail key={selected.id} conversation={selected} messages={messages} notes={notes} users={users} windowOpen={windowOpen} quickReplies={quickReplies} templates={templates} contactMatches={contactMatches} canViewContacts={canViewContacts} backHref={`/inbox${query ? `?${query}` : ''}`} />
                 : <div className="hidden flex-1 flex-col items-center justify-center gap-3 bg-muted/30 p-6 text-center text-muted-foreground md:flex"><MessageSquare size={36} /><p>{t('inbox.select')}</p></div>}
-            </div>
+        </div>
         </div>
     </AppLayout>;
 }

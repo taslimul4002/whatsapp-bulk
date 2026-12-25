@@ -6,7 +6,7 @@ import { useTranslation } from '@/hooks/use-translation';
 import { cn } from '@/lib/utils';
 import type { Shared } from '@/types';
 
-export default function AppLayout({ title, children }: { title: string; children: ReactNode }) {
+export default function AppLayout({ title, children, fullHeight = false }: { title: string; children: ReactNode; fullHeight?: boolean }) {
     const { auth, flash, locale } = usePage<Shared>().props;
     const t = useTranslation();
     const [open, setOpen] = useState(false);
@@ -115,7 +115,7 @@ export default function AppLayout({ title, children }: { title: string; children
                     </div>
                 </div>
             </aside>
-            <div className="min-w-0 flex-1">
+            <div className={cn('min-w-0 flex-1', fullHeight && 'flex h-screen flex-col overflow-hidden')}>
                 <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-card/85 px-4 py-2 backdrop-blur-xl md:px-8">
                     <div className="flex min-w-0 items-center gap-2">
                         <Button aria-label={t('common.open_menu')} aria-expanded={open} variant="ghost" size="icon" className="md:hidden" onClick={() => setOpen(true)}>
@@ -143,7 +143,7 @@ export default function AppLayout({ title, children }: { title: string; children
                         </Button>
                     </div>
                 </header>
-                <main className="flex min-h-[calc(100vh-4rem)] w-full min-w-0 flex-col gap-5 p-4 sm:p-5">
+                <main className={cn('flex w-full min-w-0 flex-col', fullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-[calc(100vh-4rem)] gap-5 p-4 sm:p-5')}>
                     {
                         flash.success && <div role="status" className="rounded-lg border border-primary bg-card p-3 text-sm">{t(flash.success)}</div>
                     }

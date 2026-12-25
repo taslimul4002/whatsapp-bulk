@@ -38,6 +38,21 @@
     --muted-foreground: #a2b3aa;
 }
 
+.inbox-shell {
+    --primary: #7533e8;
+    --primary-foreground: #ffffff;
+}
+
+.dark .inbox-shell {
+    --background: #090b10;
+    --card: #101318;
+    --border: #24272e;
+    --muted: #191d23;
+    --muted-foreground: #979ba5;
+    --primary: #843cf2;
+    --primary-foreground: #ffffff;
+}
+
 body {
     min-height: 100vh;
     background: var(--background);
