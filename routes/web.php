@@ -140,6 +140,7 @@ Route::middleware('auth')->group(function (): void {
         Route::get('/templates', [WhatsAppTemplateController::class, 'index'])->name('templates.index');
         Route::post('/templates', [WhatsAppTemplateController::class, 'store'])->name('templates.store');
         Route::post('/templates/sync', [WhatsAppTemplateController::class, 'sync'])->name('templates.sync');
+        Route::post('/templates/image', [WhatsAppTemplateController::class, 'uploadImage'])->name('templates.image');
         Route::put('/templates/{template}', [WhatsAppTemplateController::class, 'update'])->name('templates.update');
         Route::delete('/templates/{template}', [WhatsAppTemplateController::class, 'destroy'])->name('templates.destroy');
         Route::post('/templates/{template}/submit', [WhatsAppTemplateController::class, 'submit'])->name('templates.submit');

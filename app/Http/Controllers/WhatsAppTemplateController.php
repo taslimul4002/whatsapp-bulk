@@ -7,7 +7,9 @@ use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
 use App\Support\WhatsAppTemplateClient;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -47,6 +49,13 @@ class WhatsAppTemplateController extends Controller
         ]);
 
         return back()->with('success', 'flash.template_saved');
+    }
+
+    public function uploadImage(Request $request, WhatsAppTemplateClient $client): JsonResponse
+    {
+        $request->validate(['file' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png', 'max:5120']]);
+
+        return response()->json(['handle' => $client->uploadImage($this->account(), $request->file('file'))]);
     }
 
     public function update(SaveWhatsAppTemplateRequest $request, WhatsAppTemplate $template): RedirectResponse

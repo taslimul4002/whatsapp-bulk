@@ -6,6 +6,7 @@ use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppTemplate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -46,6 +47,104 @@ function remoteTemplate(array $changes = []): array
         'components' => [['type' => 'BODY', 'text' => 'Approved']],
     ], $changes);
 }
+
+test('only administrators can upload template images', function () {
+    $file = UploadedFile::fake()->image('thobe.jpg');
+    $this->postJson('/templates/image', ['file' => $file])->assertUnauthorized();
+    $this->actingAs(User::factory()->create())->postJson('/templates/image', ['file' => $file])->assertForbidden();
+});
+
+test('template images are uploaded to Meta and return a handle', function () {
+    templateAccount();
+    $image = UploadedFile::fake()->image('thobe.jpg');
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/v22.0/app/uploads*' => Http::response(['id' => 'upload:abc123?sig=xyz']),
+        'graph.facebook.com/v22.0/upload:*' => Http::response(['h' => '4:example-handle']),
+    ]);
+
+    $this->actingAs(User::factory()->create(['type' => 'admin']));
+    $response = $this->postJson('/templates/image', ['file' => $image])
+        ->assertOk()->assertExactJson(['handle' => '4:example-handle']);
+    $this->post('/templates', [...templateInput(), 'header_example' => $response->json('handle')])->assertSessionHasNoErrors();
+    expect(WhatsAppTemplate::firstOrFail()->components[0]['example']['header_handle'])->toBe(['4:example-handle']);
+
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), '/app/uploads')
+        && $request->hasHeader('Authorization', 'OAuth secret')
+        && str_contains($request->url(), 'file_type=image%2Fjpeg')
+        && str_contains($request->url(), 'file_length='.$image->getSize()));
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), '/upload:abc123?sig=xyz')
+        && $request->hasHeader('file_offset', '0')
+        && $request->hasHeader('Authorization', 'OAuth secret')
+        && $request->body() === file_get_contents($image->getRealPath()));
+    Http::assertSentCount(2);
+});
+
+test('template image uploads reject invalid files and Meta failures', function () {
+    templateAccount();
+    Http::preventStrayRequests();
+    $this->actingAs(User::factory()->create(['type' => 'admin']));
+    $this->postJson('/templates/image', ['file' => UploadedFile::fake()->create('file.pdf', 10, 'application/pdf')])
+        ->assertUnprocessable()->assertJsonValidationErrors('file');
+    $this->postJson('/templates/image', ['file' => UploadedFile::fake()->image('large.jpg')->size(5121)])
+        ->assertUnprocessable()->assertJsonValidationErrors('file');
+    Http::assertNothingSent();
+
+    Http::fake(['graph.facebook.com/v22.0/app/uploads*' => Http::response(['error' => ['code' => 100]], 400)]);
+    $this->postJson('/templates/image', ['file' => UploadedFile::fake()->image('thobe.jpg')])
+        ->assertUnprocessable()->assertJsonValidationErrors('file');
+    Http::assertSentCount(1);
+});
+
+test('an invalid Meta upload session is never followed', function () {
+    templateAccount();
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/v22.0/app/uploads*' => Http::response(['id' => 'https://example.test/'])]);
+
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->postJson('/templates/image', ['file' => UploadedFile::fake()->image('thobe.png')])
+        ->assertUnprocessable()->assertJsonValidationErrors('file');
+    Http::assertSentCount(1);
+});
+
+test('template image upload reports a failed file transfer', function () {
+    templateAccount();
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/v22.0/app/uploads*' => Http::response(['id' => 'upload:abc123']),
+        'graph.facebook.com/v22.0/upload:*' => Http::response(['error' => ['code' => 100]], 400),
+    ]);
+
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->postJson('/templates/image', ['file' => UploadedFile::fake()->image('thobe.jpg')])
+        ->assertUnprocessable()->assertJsonValidationErrors(['file' => 'templates.image_upload_failed']);
+    Http::assertSentCount(2);
+});
+
+test('template image upload rejects an empty Meta handle', function () {
+    templateAccount();
+    Http::preventStrayRequests();
+    Http::fake([
+        'graph.facebook.com/v22.0/app/uploads*' => Http::response(['id' => 'upload:abc123']),
+        'graph.facebook.com/v22.0/upload:*' => Http::response(['h' => '']),
+    ]);
+
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->postJson('/templates/image', ['file' => UploadedFile::fake()->image('thobe.png')])
+        ->assertUnprocessable()->assertJsonValidationErrors(['file' => 'templates.image_upload_failed']);
+    Http::assertSentCount(2);
+});
+
+test('template image upload reports a connection failure', function () {
+    templateAccount();
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/v22.0/app/uploads*' => Http::failedConnection()]);
+
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->postJson('/templates/image', ['file' => UploadedFile::fake()->image('thobe.jpg')])
+        ->assertUnprocessable()->assertJsonValidationErrors(['file' => 'templates.image_upload_failed']);
+    Http::assertSentCount(1);
+});
 
 test('template endpoints require administrators', function () {
     $template = WhatsAppTemplate::factory()->create();
@@ -98,6 +197,56 @@ test('text headers include a variable example', function () {
     expect(WhatsAppTemplate::firstOrFail()->components[0])->toBe([
         'type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Hi {{1}}', 'example' => ['header_text' => ['Jane']],
     ]);
+});
+
+test('arabic template content is preserved in drafts and Meta submission', function () {
+    templateAccount();
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/v22.0/123/message_templates' => Http::response(['id' => '987', 'status' => 'PENDING'])]);
+    $this->actingAs(User::factory()->create(['type' => 'admin']));
+    $this->post('/templates', [
+        ...templateInput(),
+        'name' => 'thobe_offer', 'language' => 'ar', 'category' => 'MARKETING',
+        'header_format' => 'TEXT', 'header_text' => 'أهلاً {{1}}', 'header_example' => 'أحمد',
+        'body' => 'مرحباً {{1}}، اكتشف مجموعتنا الجديدة.', 'body_examples' => ['أحمد'],
+        'footer' => 'شكراً لزيارتك', 'buttons' => [['type' => 'QUICK_REPLY', 'text' => 'عرض المزيد', 'value' => '']],
+    ])->assertSessionHasNoErrors();
+    $template = WhatsAppTemplate::firstOrFail();
+    $components = [
+        ['type' => 'HEADER', 'format' => 'TEXT', 'text' => 'أهلاً {{1}}', 'example' => ['header_text' => ['أحمد']]],
+        ['type' => 'BODY', 'text' => 'مرحباً {{1}}، اكتشف مجموعتنا الجديدة.', 'example' => ['body_text' => [['أحمد']]]],
+        ['type' => 'FOOTER', 'text' => 'شكراً لزيارتك'],
+        ['type' => 'BUTTONS', 'buttons' => [['type' => 'QUICK_REPLY', 'text' => 'عرض المزيد']]],
+    ];
+    expect($template->components)->toBe($components);
+
+    $this->post("/templates/{$template->id}/submit")->assertSessionHasNoErrors();
+    Http::assertSent(fn (Request $request) => $request['language'] === 'ar' && $request['components'] === $components);
+});
+
+test('dynamic url buttons save their example for Meta submission', function () {
+    templateAccount();
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->post('/templates', [...templateInput(), 'buttons' => [
+            ['type' => 'URL', 'text' => 'Shop now', 'value' => 'https://example.com/offers/{{1}}', 'example' => 'thobe'],
+        ]])->assertSessionHasNoErrors();
+
+    expect(WhatsAppTemplate::firstOrFail()->components[3]['buttons'][0])->toBe([
+        'type' => 'URL', 'text' => 'Shop now', 'url' => 'https://example.com/offers/{{1}}', 'example' => ['thobe'],
+    ]);
+});
+
+test('dynamic url buttons require a sample and only allow a final variable', function () {
+    templateAccount();
+    $this->actingAs(User::factory()->create(['type' => 'admin']));
+    $this->post('/templates', [...templateInput(), 'buttons' => [
+        ['type' => 'URL', 'text' => 'Shop', 'value' => 'https://example.com/{{1}}'],
+    ]])->assertSessionHasErrors(['buttons.0.example' => 'templates.url_example_required']);
+    $this->post('/templates', [...templateInput(), 'buttons' => [
+        ['type' => 'URL', 'text' => 'Shop', 'value' => 'https://example.com/{{1}}/more', 'example' => 'sale'],
+    ]])->assertSessionHasErrors(['buttons.0.value' => 'templates.invalid_button_url']);
+
+    $this->assertDatabaseCount('whats_app_templates', 0);
 });
 
 test('submission sends rich components and locks submitted records', function () {

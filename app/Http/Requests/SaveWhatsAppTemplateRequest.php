@@ -30,10 +30,11 @@ class SaveWhatsAppTemplateRequest extends FormRequest
             'body_examples.*' => ['required', 'string', 'max:255'],
             'footer' => ['nullable', 'string', 'max:60'],
             'buttons' => ['present', 'array', 'max:10'],
-            'buttons.*' => ['required', 'array:type,text,value'],
+            'buttons.*' => ['required', 'array:type,text,value,example'],
             'buttons.*.type' => ['required', Rule::in(['QUICK_REPLY', 'URL', 'PHONE_NUMBER'])],
             'buttons.*.text' => ['required', 'string', 'max:25'],
             'buttons.*.value' => ['nullable', 'string', 'max:2000'],
+            'buttons.*.example' => ['nullable', 'string', 'max:2000'],
         ];
     }
 
@@ -63,8 +64,15 @@ class SaveWhatsAppTemplateRequest extends FormRequest
             }
             foreach ($this->input('buttons') as $index => $button) {
                 $value = $button['value'] ?? '';
-                if ($button['type'] === 'URL' && (! filter_var($value, FILTER_VALIDATE_URL) || ! preg_match('#^https?://#i', $value) || str_contains($value, '{{'))) {
-                    $validator->errors()->add("buttons.$index.value", 'templates.invalid_url');
+                if ($button['type'] === 'URL') {
+                    $dynamic = str_ends_with($value, '{{1}}');
+                    $url = $dynamic ? substr($value, 0, -5).'example' : $value;
+                    if (! filter_var($url, FILTER_VALIDATE_URL) || ! preg_match('#^https?://#i', $url) || str_contains($url, '{{') || str_contains($url, '}}')) {
+                        $validator->errors()->add("buttons.$index.value", 'templates.invalid_button_url');
+                    }
+                    if ($dynamic && trim($button['example'] ?? '') === '') {
+                        $validator->errors()->add("buttons.$index.example", 'templates.url_example_required');
+                    }
                 }
                 if ($button['type'] === 'PHONE_NUMBER' && ! preg_match('/^\+[0-9]{7,15}$/', $value)) {
                     $validator->errors()->add("buttons.$index.value", 'templates.invalid_phone');
@@ -100,6 +108,9 @@ class SaveWhatsAppTemplateRequest extends FormRequest
                 $item = ['type' => $button['type'], 'text' => $button['text']];
                 if ($button['type'] === 'URL') {
                     $item['url'] = $button['value'];
+                    if (str_ends_with($button['value'], '{{1}}')) {
+                        $item['example'] = [$button['example']];
+                    }
                 } elseif ($button['type'] === 'PHONE_NUMBER') {
                     $item['phone_number'] = $button['value'];
                 }
