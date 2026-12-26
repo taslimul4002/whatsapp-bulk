@@ -15,20 +15,31 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TranslationController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $translations = Translation::query()
-            ->orderBy('key')
-            ->get(['key', 'locale', 'value'])
-            ->groupBy('key')
-            ->map(fn ($items): array => [
-                'key' => $items->first()->key,
-                'en' => $items->firstWhere('locale', Locales::English)?->value ?? '',
-                'ar' => $items->firstWhere('locale', Locales::Arabic)?->value ?? '',
-            ])
-            ->values();
+        $search = $request->query('search');
+        $search = is_string($search) ? trim($search) : '';
+        $searchPattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
 
-        return Inertia::render('Translations', ['translationEntries' => $translations]);
+        $translations = DB::table('translations')
+            ->select('key')
+            ->selectRaw('MIN(id) as first_id')
+            ->selectRaw('MAX(CASE WHEN locale = ? THEN value END) as en', [Locales::English])
+            ->selectRaw('MAX(CASE WHEN locale = ? THEN value END) as ar', [Locales::Arabic])
+            ->when($search !== '', fn ($query) => $query->whereIn('key', function ($query) use ($searchPattern): void {
+                $query->select('key')->from('translations')
+                    ->whereIn('locale', Locales::Supported)
+                    ->whereRaw("value like ? escape '!'", [$searchPattern]);
+            }))
+            ->groupBy('key')
+            ->orderByDesc('first_id')
+            ->paginate(10)
+            ->withQueryString();
+
+        return Inertia::render('Translations', [
+            'translationEntries' => $translations,
+            'filters' => ['search' => $search],
+        ]);
     }
 
     public function store(SaveTranslationRequest $request): RedirectResponse
@@ -46,7 +57,7 @@ class TranslationController extends Controller
             Locales::Arabic => $data[Locales::Arabic],
         ]);
 
-        return back()->with('success', 'flash.translations_created');
+        return redirect()->route('translations.index')->with('success', 'flash.translations_created');
     }
 
     public function update(SaveTranslationRequest $request, string $key): RedirectResponse

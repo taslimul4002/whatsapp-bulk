@@ -44,9 +44,9 @@ test('administrators can create and update english and arabic translations', fun
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Translations')
-            ->where('translationEntries.0.key', 'editor.greeting')
-            ->where('translationEntries.0.en', 'Hello')
-            ->where('translationEntries.0.ar', 'مرحبًا')
+            ->where('translationEntries.data.1.key', 'editor.greeting')
+            ->where('translationEntries.data.1.en', 'Hello')
+            ->where('translationEntries.data.1.ar', 'مرحبًا')
             ->where('translations', fn ($translations) => $translations['editor.greeting'] === 'Hello' && $translations['translations.title'] === 'Translations'));
 
     $this->withSession(['locale' => 'ar'])
@@ -54,8 +54,8 @@ test('administrators can create and update english and arabic translations', fun
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Translations')
-            ->where('translationEntries.0.en', 'Hello')
-            ->where('translationEntries.0.ar', 'مرحبًا')
+            ->where('translationEntries.data.1.en', 'Hello')
+            ->where('translationEntries.data.1.ar', 'مرحبًا')
             ->where('translations', fn ($translations) => $translations['editor.greeting'] === 'مرحبًا' && $translations['translations.title'] === 'الترجمات'));
 
     $this->put('/translations/editor.greeting', ['en' => 'Welcome', 'ar' => 'أهلًا'])
@@ -71,6 +71,91 @@ test('administrators can create and update english and arabic translations', fun
 
     $this->assertDatabaseHas('translations', ['locale' => 'en', 'key' => 'editor.new', 'value' => 'New text']);
     $this->assertDatabaseHas('translations', ['locale' => 'ar', 'key' => 'editor.new', 'value' => 'نص جديد']);
+});
+
+test('translation list searches both languages and paginates newest keys first', function () {
+    $admin = User::factory()->create();
+    $admin->type = 'admin';
+    $admin->save();
+
+    foreach (range(1, 12) as $number) {
+        Translation::create(['locale' => 'en', 'key' => "listing.item{$number}", 'value' => "Unique listing {$number}"]);
+        Translation::create(['locale' => 'ar', 'key' => "listing.item{$number}", 'value' => "قائمة فريدة {$number}"]);
+    }
+
+    $this->actingAs($admin)->get('/translations?search=Unique%20listing')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.search', 'Unique listing')
+            ->where('translationEntries.total', 12)
+            ->where('translationEntries.per_page', 10)
+            ->where('translationEntries.next_page_url', fn (string $url) => str_contains($url, 'search=Unique'))
+            ->has('translationEntries.data', 10)
+            ->where('translationEntries.data.0.key', 'listing.item12')
+            ->where('translationEntries.data.0.ar', 'قائمة فريدة 12')
+            ->where('translationEntries.data.9.key', 'listing.item3'));
+
+    $this->get('/translations?'.http_build_query(['search' => 'قائمة فريدة', 'page' => 2]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.search', 'قائمة فريدة')
+            ->where('translationEntries.total', 12)
+            ->has('translationEntries.data', 2)
+            ->where('translationEntries.data.0.key', 'listing.item2')
+            ->where('translationEntries.data.0.en', 'Unique listing 2'));
+});
+
+test('translation searches treat wildcard characters as literal content', function () {
+    $admin = User::factory()->create();
+    $admin->type = 'admin';
+    $admin->save();
+    Translation::create(['locale' => 'en', 'key' => 'literal.discount', 'value' => 'Offer 50%']);
+    Translation::create(['locale' => 'en', 'key' => 'literal.other', 'value' => 'Offer 500']);
+
+    $this->actingAs($admin)->get('/translations?'.http_build_query(['search' => '50%']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('translationEntries.total', 1)
+            ->where('translationEntries.data.0.key', 'literal.discount')
+            ->where('translationEntries.data.0.ar', null));
+});
+
+test('editing a searched translation returns to the same filtered page without changing its order', function () {
+    $admin = User::factory()->create();
+    $admin->type = 'admin';
+    $admin->save();
+    Translation::create(['locale' => 'en', 'key' => 'ordering.first', 'value' => 'Order search first']);
+    Translation::create(['locale' => 'ar', 'key' => 'ordering.first', 'value' => 'أول']);
+    Translation::create(['locale' => 'en', 'key' => 'ordering.second', 'value' => 'Order search second']);
+    Translation::create(['locale' => 'ar', 'key' => 'ordering.second', 'value' => 'ثاني']);
+
+    $url = '/translations?search=Order%20search&page=2';
+    $this->actingAs($admin)->from($url)
+        ->put('/translations/ordering.first', ['en' => 'Order search updated', 'ar' => 'محدث'])
+        ->assertRedirect($url);
+
+    $this->get('/translations?search=Order%20search')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('translationEntries.data.0.key', 'ordering.second')
+            ->where('translationEntries.data.1.key', 'ordering.first')
+            ->where('translationEntries.data.1.en', 'Order search updated'));
+});
+
+test('creating a translation returns to the first unfiltered page', function () {
+    $admin = User::factory()->create();
+    $admin->type = 'admin';
+    $admin->save();
+
+    $this->actingAs($admin)->from('/translations?search=old&page=2')
+        ->post('/translations', ['key' => 'newest.entry', 'en' => 'New text', 'ar' => 'نص جديد'])
+        ->assertRedirect(route('translations.index'));
+
+    $this->get('/translations')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('translationEntries.data.0.key', 'newest.entry')
+            ->where('filters.search', ''));
 });
 
 test('non-administrators cannot view edit or export translations', function () {
