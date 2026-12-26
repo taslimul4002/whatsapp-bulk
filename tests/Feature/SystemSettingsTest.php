@@ -41,7 +41,9 @@ test('branding uploads and name are shared on login and authenticated pages', fu
         $images[$field] = UploadedFile::fake()->image("$field.png");
     }
 
-    $this->actingAs($admin)->post('/settings/system', ['name' => 'Example', ...$images])->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post('/settings/system', ['name' => 'Example', ...$images])
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('success', 'flash.system_saved');
     $settings = DB::table('system_settings')->first();
     expect($settings->name)->toBe('Example');
     foreach (array_keys($images) as $field) {
@@ -51,7 +53,8 @@ test('branding uploads and name are shared on login and authenticated pages', fu
     $url = '/branding/'.basename($settings->login_logo_light);
     $this->get('/profile')->assertInertia(fn (Assert $page) => $page
         ->where('branding.name', 'Example')->where('branding.login_logo_light', $url)
-        ->where('branding.favicon', '/branding/'.basename($settings->favicon)));
+        ->where('branding.favicon', '/branding/'.basename($settings->favicon))
+        ->where('flash.success', 'flash.system_saved'));
     $this->post('/logout');
     $this->get('/login')->assertInertia(fn (Assert $page) => $page
         ->where('branding.name', 'Example')->where('branding.login_logo_light', $url));
@@ -66,14 +69,14 @@ test('images can be replaced or removed and other images are retained', function
         'login_logo_light' => UploadedFile::fake()->image('light.png'),
         'login_logo_dark' => UploadedFile::fake()->image('dark.png'),
         'favicon' => UploadedFile::fake()->image('icon.png'),
-    ])->assertSessionHasNoErrors();
+    ])->assertSessionHasNoErrors()->assertSessionHas('success', 'flash.system_saved');
     $old = DB::table('system_settings')->first();
 
     $this->post('/settings/system', [
         'name' => 'Updated',
         'login_logo_light' => UploadedFile::fake()->image('replacement.png'),
         'remove_favicon' => true,
-    ])->assertSessionHasNoErrors();
+    ])->assertSessionHasNoErrors()->assertSessionHas('success', 'flash.system_saved');
     $settings = DB::table('system_settings')->first();
     expect($settings->name)->toBe('Updated')
         ->and($settings->login_logo_light)->not->toBe($old->login_logo_light)

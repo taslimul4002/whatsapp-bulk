@@ -2,6 +2,7 @@ import '../css/app.css';
 import { createInertiaApp } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 import type { ComponentType } from 'react';
+import { Toaster } from '@/components/toaster';
 
 document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark');
 
@@ -13,6 +14,11 @@ createInertiaApp({
         return (await page()).default;
     },
     setup({ el, App, props }) {
-        createRoot(el).render(<App {...props} />);
+        createRoot(el).render(
+            <>
+                <Toaster />
+                <App {...props} />
+            </>,
+        );
     },
 });

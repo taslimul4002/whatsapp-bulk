@@ -1,17 +1,37 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Bell, ContactRound, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { BrandingHead, BrandingLogo } from '@/components/branding';
 import { useTranslation } from '@/hooks/use-translation';
 import { cn } from '@/lib/utils';
 import type { Shared } from '@/types';
+import { dispatchToast } from '@/components/toaster';
 
 export default function AppLayout({ title, children, fullHeight = false }: { title: string; children: ReactNode; fullHeight?: boolean }) {
-    const { auth, flash, locale } = usePage<Shared>().props;
+    const page = usePage<Shared>();
+    const { auth, flash, locale, errors } = page.props;
     const t = useTranslation();
     const [open, setOpen] = useState(false);
     const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
+
+    useEffect(() => {
+        const notifications = [
+            ['success', flash.success],
+            ['error', flash.error],
+            ['warning', flash.warning],
+            ['info', flash.info],
+        ] as const;
+        notifications.forEach(([kind, message]) => {
+            if (message) {
+                dispatchToast(kind, t(message));
+            }
+        });
+
+        if (errors) {
+            Object.values(errors ?? {}).forEach(message => dispatchToast('error', t(message)));
+        }
+    }, [page.props]);
     function toggleTheme() {
         const next = !dark;
         setDark(next);
@@ -136,9 +156,6 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
                     </div>
                 </header>
                 <main className={cn('flex w-full min-w-0 flex-col', fullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-[calc(100vh-4rem)] gap-5 p-4 sm:p-5')}>
-                    {
-                        flash.success && <div role="status" className="rounded-lg border border-primary bg-card p-3 text-sm">{t(flash.success)}</div>
-                    }
                     {children}
                 </main>
             </div>

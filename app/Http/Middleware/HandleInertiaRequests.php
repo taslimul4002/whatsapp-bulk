@@ -40,7 +40,12 @@ class HandleInertiaRequests extends Middleware
                 ->orderBy('key')
                 ->pluck('value', 'key')
                 ->all(),
-            'flash' => ['success' => fn () => $request->session()->get('success')],
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
+                'warning' => fn () => $request->session()->get('warning'),
+                'info' => fn () => $request->session()->get('info'),
+            ],
         ];
     }
 }

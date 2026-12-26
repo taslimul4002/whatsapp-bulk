@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
 import type { Shared } from '@/types';
+import { dispatchToast } from '@/components/toaster';
 
 type Recipient = { id: number; phone: string; contact_name: string | null; status: string; attempts: number; error: string | null; message_id: string | null };
 type Props = { broadcast: { id: number; name: string; template_name: string; template_language: string; scheduled_at: string }; counts: { status: string; total: number }[]; statusFilter: string; recipients: { data: Recipient[]; prev_page_url: string | null; next_page_url: string | null } };
@@ -46,10 +47,10 @@ export default function BroadcastReport({ broadcast, counts, recipients, statusF
             </select>
             <ul className="divide-y divide-border">{recipients.data.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div className="min-w-0"><p className="font-medium">{item.contact_name ?? item.phone}</p><p dir="ltr" className="text-sm text-muted-foreground">{item.phone}</p><p>{t(`broadcasts.status_${item.status}`)} · {t('broadcasts.attempts')}: {item.attempts}</p>{item.error && <p className="break-words text-sm text-red-600">{item.error}</p>}{item.message_id && <p className="break-all text-xs">{item.message_id}</p>}</div>
-                {item.status === 'failed' && <Button variant="outline" onClick={() => router.post(`${base}/recipients/${item.id}/retry`, {}, { preserveScroll: true, onError: errors => alert(Object.values(errors).join('\n')) })}>{t('broadcasts.retry')}</Button>}
+                {item.status === 'failed' && <Button variant="outline" onClick={() => router.post(`${base}/recipients/${item.id}/retry`, {}, { preserveScroll: true, onError: errors => dispatchToast('error', Object.values(errors).join('\n')) })}>{t('broadcasts.retry')}</Button>}
                 {item.status === 'review' && auth.user?.type === 'admin' && <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => { const messageId = prompt(t('broadcasts.enter_message_id')); if (messageId) router.post(`${base}/recipients/${item.id}/resolve`, { outcome: 'sent', message_id: messageId }, { preserveScroll: true, onError: errors => alert(Object.values(errors).join('\n')) }); }}>{t('broadcasts.confirm_sent')}</Button>
-                    <Button variant="outline" onClick={() => { if (confirm(t('broadcasts.confirm_failure_warning'))) router.post(`${base}/recipients/${item.id}/resolve`, { outcome: 'failed' }, { preserveScroll: true, onError: errors => alert(Object.values(errors).join('\n')) }); }}>{t('broadcasts.confirm_failed')}</Button>
+                    <Button variant="outline" onClick={() => { const messageId = prompt(t('broadcasts.enter_message_id')); if (messageId) router.post(`${base}/recipients/${item.id}/resolve`, { outcome: 'sent', message_id: messageId }, { preserveScroll: true, onError: errors => dispatchToast('error', Object.values(errors).join('\n')) }); }}>{t('broadcasts.confirm_sent')}</Button>
+                    <Button variant="outline" onClick={() => { if (confirm(t('broadcasts.confirm_failure_warning'))) router.post(`${base}/recipients/${item.id}/resolve`, { outcome: 'failed' }, { preserveScroll: true, onError: errors => dispatchToast('error', Object.values(errors).join('\n')) }); }}>{t('broadcasts.confirm_failed')}</Button>
                 </div>}
             </li>)}</ul>
             <div className="flex gap-2">{recipients.prev_page_url && <Link href={recipients.prev_page_url}>{t('billing.previous')}</Link>}{recipients.next_page_url && <Link href={recipients.next_page_url}>{t('billing.next')}</Link>}</div>
