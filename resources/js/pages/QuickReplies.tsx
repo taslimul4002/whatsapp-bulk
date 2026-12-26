@@ -36,7 +36,7 @@ export default function QuickReplies({ quickReplies }: { quickReplies: QuickRepl
 
     return <SettingsLayout section="quick-replies">
         <div>
-            <h2 className="text-xl font-semibold">{t('quick_replies.title')}</h2>
+            <h2 className="text-xl font-semibold tracking-tight">{t('quick_replies.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t('quick_replies.description')}</p>
         </div>
         <Panel title={t('quick_replies.add')}>

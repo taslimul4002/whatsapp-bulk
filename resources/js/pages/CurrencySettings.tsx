@@ -60,7 +60,7 @@ export default function CurrencySettings() {
     return (
         <SettingsLayout section="system">
             <div>
-                <h2 className="text-xl font-semibold">{t('system.title')}</h2>
+                <h2 className="text-xl font-semibold tracking-tight">{t('system.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('system.description')}</p>
             </div>
             {auth.user?.type === 'admin' && <Panel title={t('system.branding')}>
@@ -95,7 +95,7 @@ export default function CurrencySettings() {
                 </form>
             </Panel>}
             <div>
-                <h2 className="text-xl font-semibold">{t('currency.title')}</h2>
+                <h2 className="text-xl font-semibold tracking-tight">{t('currency.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('currency.description')}</p>
             </div>
             <Panel title={t('currency.preference')}>

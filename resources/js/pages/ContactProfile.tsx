@@ -42,7 +42,7 @@ export default function ContactProfile({ contact, fields, notes }: Props) {
     const base = `/contacts/${contact.id}`;
     return <AppLayout title={t('contacts.profile')}>
         <Link className="underline" href="/contacts">{t('contacts.back')}</Link>
-        <h1 className="text-2xl font-semibold">{contact.name}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{contact.name}</h1>
         <Panel title={t('contacts.profile')}>
             <p>{t('contacts.phone')}: <span dir="ltr">{contact.phone}</span></p>
             <p>{t('contacts.email')}: {contact.email || '—'}</p>

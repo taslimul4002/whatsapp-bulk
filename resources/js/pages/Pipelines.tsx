@@ -101,7 +101,7 @@ export default function Pipelines({ pipelines, pipeline, stages, deals, contacts
         router.patch(`${pipelineBase}/deals/${deal}/stage`, { stage_id: stage }, { preserveScroll: true });
     }
     return <AppLayout title={t('pipelines.title')}>
-        <h1 className="text-2xl font-semibold">{t('pipelines.title')}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{t('pipelines.title')}</h1>
         {Object.values(errors).map((error, index) => <p role="alert" key={index} className="text-sm text-red-600">{t(error)}</p>)}
         <>
             <Panel title={t('pipelines.create_pipeline')}><PipelineForm key="new-pipeline" base={base} /></Panel>

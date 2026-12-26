@@ -17,9 +17,9 @@ export default function Login() {
                 <div className="text-xl">
                     <BrandingLogo location="login" />
                 </div>
-                <h1 className="mt-8 text-2xl font-semibold">{t('auth.welcome_back')}</h1>
-                <p className="mt-2 text-sm text-muted-foreground">{t('auth.continue')}</p>
-                <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
+                <h1 className="mt-6 text-xl font-semibold tracking-tight">{t('auth.welcome_back')}</h1>
+                <p className="mt-1 text-sm text-muted-foreground">{t('auth.continue')}</p>
+                <form onSubmit={submit} className="mt-4 flex flex-col gap-4">
                     <Field label={t('auth.email')} error={form.errors.email}>
                         <Input type="email" autoComplete="email" value={form.data.email} 
                         onChange={event => form.setData('email', event.target.value)} required />

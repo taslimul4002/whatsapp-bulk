@@ -155,7 +155,7 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
                         </Button>
                     </div>
                 </header>
-                <main className={cn('flex w-full min-w-0 flex-col', fullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-[calc(100vh-4rem)] gap-5 p-4 sm:p-5')}>
+                <main className={cn('flex w-full min-w-0 flex-col', fullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-[calc(100vh-4rem)] gap-4 p-4 pt-3 sm:px-5 sm:pb-5')}>
                     {children}
                 </main>
             </div>

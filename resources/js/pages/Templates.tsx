@@ -143,7 +143,7 @@ export default function Templates({ configured, templates }: Props) {
     }
     return <AppLayout title={t('templates.title')}>
         <div className="flex flex-wrap items-start justify-between gap-4">
-            <div><h1 className="text-2xl font-semibold">{t('templates.title')}</h1><p className="text-sm text-muted-foreground">{t('templates.description')}</p></div>
+            <div><h1 className="text-xl font-semibold tracking-tight">{t('templates.title')}</h1><p className="mt-1 text-sm text-muted-foreground">{t('templates.description')}</p></div>
             {configured && <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy} onClick={() => action('/templates/sync', 'post')}>{t('templates.sync')}</Button><Button type="button" onClick={() => { setEditing(null); setShowForm(true); }}>{t('templates.create')}</Button></div>}
         </div>
         {!configured && <p role="alert">{t('templates.configure')}</p>}

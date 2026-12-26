@@ -27,7 +27,7 @@ export default function SettingsLayout({ section, children }: { section: Setting
     return (
         <AppLayout title={t('settings.title')}>
             <div>
-                <h1 className="text-2xl font-semibold tracking-tight">{t('settings.title')}</h1>
+                <h1 className="text-xl font-semibold tracking-tight">{t('settings.title')}</h1>
             </div>
             <div className="grid items-start gap-5 md:grid-cols-[13rem_minmax(0,1fr)] lg:gap-6">
                 <nav aria-label={t('settings.title')} className="flex flex-col gap-1 rounded-2xl border border-border/80 bg-card p-2 shadow-sm md:sticky md:top-24">
@@ -39,7 +39,7 @@ export default function SettingsLayout({ section, children }: { section: Setting
                         </Link>
                     ))}
                 </nav>
-                <div className="flex min-w-0 flex-col gap-6">{children}</div>
+                <div className="flex min-w-0 flex-col gap-4">{children}</div>
             </div>
         </AppLayout>
     );

@@ -347,7 +347,7 @@ export default function Contacts({ contacts, groups, tags, fields, filters }: Pr
     return <AppLayout title={t('contacts.title')}>
         <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex flex-col gap-1">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('contacts.title')}</h1>
+                <h1 className="text-xl font-semibold tracking-tight">{t('contacts.title')}</h1>
                 <p className="text-sm text-muted-foreground">{t('contacts.description', { count: contacts.total })}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

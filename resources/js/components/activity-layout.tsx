@@ -23,7 +23,7 @@ export function ActivityLayout({ active, children }: { active: 'notifications' |
     ];
 
     return <AppLayout title={t('activity.title')}>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('activity.title')}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{t('activity.title')}</h1>
         <nav aria-label={t('activity.title')} className="flex gap-1 overflow-x-auto border-b border-border">
             {tabs.filter(tab => tab.visible).map(tab => <Link key={tab.key} href={tab.href}
                 aria-current={active === tab.key ? 'page' : undefined}

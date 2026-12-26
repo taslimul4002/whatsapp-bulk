@@ -270,7 +270,7 @@ export default function Flows({ flows, flow, assignees, hasAccount }: Props) {
         <AppLayout title={t('flows.title')}>
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-semibold">{t('flows.title')}</h1>
+                    <h1 className="text-xl font-semibold tracking-tight">{t('flows.title')}</h1>
                     <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{t('flows.description')}</p>
                 </div>
                 <Button asChild variant="outline"><Link href="/flows">{t('flows.new')}</Link></Button>

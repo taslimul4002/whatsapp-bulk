@@ -23,7 +23,7 @@ export default function InboxPreferences({ preferences }: { preferences: InboxPr
 
     return <SettingsLayout section="inbox-preferences">
         <div>
-            <h2 className="text-xl font-semibold">{t('inbox_preferences.title')}</h2>
+            <h2 className="text-xl font-semibold tracking-tight">{t('inbox_preferences.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t('inbox_preferences.description')}</p>
         </div>
         <Panel title={t('inbox_preferences.title')}>

@@ -30,7 +30,7 @@ export default function WhatsAppSettings({ account, webhookUrl }: { account: Acc
     return (
         <SettingsLayout section="whatsapp">
             <div>
-                <h2 className="text-xl font-semibold">{t('whatsapp.title')}</h2>
+                <h2 className="text-xl font-semibold tracking-tight">{t('whatsapp.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('whatsapp.description')}</p>
             </div>
             <Panel title={t('whatsapp.credentials')}>

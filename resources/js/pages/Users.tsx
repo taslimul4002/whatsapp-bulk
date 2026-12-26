@@ -110,7 +110,7 @@ export default function Users({
     return (
         <AppLayout title={t('users.title')}>
             <div>
-                <h1 className="text-2xl font-semibold">{t('users.title')}</h1>
+                <h1 className="text-xl font-semibold tracking-tight">{t('users.title')}</h1>
                 <p className="mt-1 text-sm text-muted-foreground">{t('users.description')}</p>
             </div>
             <div className="grid items-start gap-6 lg:grid-cols-[minmax(15rem,1fr)_2fr]">

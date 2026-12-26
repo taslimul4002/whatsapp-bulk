@@ -30,8 +30,8 @@ export default function BroadcastReport({ broadcast, counts, recipients, statusF
     return <AppLayout title={broadcast.name}>
         <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-col gap-1">
-                <h1 className="text-2xl font-semibold tracking-tight">{broadcast.name}</h1>
-                <p className="text-muted-foreground">{broadcast.template_name} · {broadcast.template_language} · {t('broadcasts.scheduled_for')}: {broadcast.scheduled_at}</p>
+                <h1 className="text-xl font-semibold tracking-tight">{broadcast.name}</h1>
+                <p className="text-sm text-muted-foreground">{broadcast.template_name} · {broadcast.template_language} · {t('broadcasts.scheduled_for')}: {broadcast.scheduled_at}</p>
             </div>
             <Link href="/broadcasts" className="text-primary underline">{t('broadcasts.title')}</Link>
         </div>

@@ -241,8 +241,8 @@ export default function Broadcasts({ groups, tags, customFields, templates, broa
     return <AppLayout title={editing === undefined ? t('broadcasts.title') : t('broadcasts.new')}>
         <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-col gap-1">
-                <h1 className="text-2xl font-semibold tracking-tight">{editing === undefined ? t('broadcasts.title') : t('broadcasts.new')}</h1>
-                <p className="text-muted-foreground">{t(editing === undefined ? 'broadcasts.list_subtitle' : 'broadcasts.create_subtitle')}</p>
+                <h1 className="text-xl font-semibold tracking-tight">{editing === undefined ? t('broadcasts.title') : t('broadcasts.new')}</h1>
+                <p className="text-sm text-muted-foreground">{t(editing === undefined ? 'broadcasts.list_subtitle' : 'broadcasts.create_subtitle')}</p>
             </div>
             {editing === undefined && <Button onClick={() => setEditing(null)}><Plus size={18} />{t('broadcasts.new')}</Button>}
         </div>
