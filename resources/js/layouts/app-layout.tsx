@@ -76,7 +76,7 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
                     aria-current={active ? 'page' : undefined}
                     onClick={() => setOpen(false)}
                     className={cn(
-                        'group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+                        'group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors md:min-h-8 md:py-1',
                         active
                             ? 'bg-primary/10 text-primary shadow-sm'
                             : 'text-muted-foreground hover:bg-muted/80 hover:text-foreground',
@@ -105,15 +105,15 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
                 </div>
                 <nav aria-label={t('nav.main_navigation')} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                     <div>
-                        <p className="px-3 pb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t('nav.main_navigation')}</p>
-                        <div className="flex flex-col gap-1">{renderLinks(mainLinks)}</div>
+                        <p className="px-3 pb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground md:pb-1">{t('nav.main_navigation')}</p>
+                        <div className="flex flex-col gap-1.5 md:gap-0.5">{renderLinks(mainLinks)}</div>
                     </div>
                     {managementLinks.some(link => link.visible) && (
-                        <div className="mt-5 border-t border-border/70 pt-4">
-                            <div className="flex flex-col gap-1">{renderLinks(managementLinks)}</div>
+                        <div className="mt-5 border-t border-border/70 pt-4 md:mt-3 md:pt-1.5">
+                            <div className="flex flex-col gap-1.5 md:gap-0.5">{renderLinks(managementLinks)}</div>
                         </div>
                     )}
-                    <div className="mt-auto flex flex-col gap-1 border-t border-border/70 pt-4">
+                    <div className="mt-auto flex flex-col gap-1.5 border-t border-border/70 pt-4 md:mt-3 md:gap-0.5 md:pt-1.5">
                         {renderLinks(accountLinks)}
                     </div>
                 </nav>

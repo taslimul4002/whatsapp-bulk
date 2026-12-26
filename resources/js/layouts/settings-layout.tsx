@@ -30,11 +30,11 @@ export default function SettingsLayout({ section, children }: { section: Setting
                 <h1 className="text-xl font-semibold tracking-tight">{t('settings.title')}</h1>
             </div>
             <div className="grid items-start gap-5 md:grid-cols-[13rem_minmax(0,1fr)] lg:gap-6">
-                <nav aria-label={t('settings.title')} className="flex flex-col gap-1 rounded-2xl border border-border/80 bg-card p-2 shadow-sm md:sticky md:top-24">
+                <nav aria-label={t('settings.title')} className="flex flex-col gap-1.5 rounded-2xl border border-border/80 bg-card p-2 shadow-sm md:sticky md:top-24 md:gap-0.5">
                     {sections.map(({ id, label, href, icon: Icon }) => (
                         <Link key={id} href={href} aria-current={section === id ? 'page' : undefined}
-                            className={cn('flex min-h-10 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground', section === id && 'bg-primary/10 text-primary')}>
-                            <Icon size={18} aria-hidden="true" />
+                            className={cn('flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground md:min-h-8 md:py-1', section === id && 'bg-primary/10 text-primary')}>
+                            <Icon size={18} className="shrink-0" aria-hidden="true" />
                             {label}
                         </Link>
                     ))}
