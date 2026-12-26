@@ -21,7 +21,7 @@ class BroadcastActivityController extends Controller
 
         return Inertia::render('BroadcastActivity', [
             'notifications' => $user->notifications()->where('type', BroadcastAlert::class)->orderByDesc('created_at')
-                ->paginate(20, ['id', 'data', 'read_at', 'created_at'], 'notifications')->withQueryString(),
+                ->paginate(50, ['id', 'data', 'read_at', 'created_at'], 'notifications')->withQueryString(),
             'activities' => $activities->orderByDesc('broadcast_activities.id')
                 ->paginate(50, ['broadcast_activities.*', 'broadcasts.name as broadcast_name', 'users.name as actor_name'], 'activities')
                 ->withQueryString(),

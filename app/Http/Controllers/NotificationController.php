@@ -15,7 +15,7 @@ class NotificationController extends Controller
         return Inertia::render('Notifications', [
             'notifications' => $request->user()->notifications()->where('type', InboxAlert::class)
                 ->orderByDesc('created_at')->orderByDesc('id')
-                ->paginate(20, ['id', 'data', 'read_at', 'created_at'])->withQueryString(),
+                ->paginate(50, ['id', 'data', 'read_at', 'created_at'])->withQueryString(),
         ]);
     }
 

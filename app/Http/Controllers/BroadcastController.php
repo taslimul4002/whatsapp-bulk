@@ -287,7 +287,7 @@ class BroadcastController extends Controller
                 ->where('broadcast_recipients.broadcast_id', $broadcast)
                 ->when($data['status'] ?? null, fn ($query, $status) => $query->where('broadcast_recipients.status', $status))
                 ->orderBy('broadcast_recipients.id')
-                ->paginate(50, [
+                ->paginate(20, [
                     'broadcast_recipients.id', 'broadcast_recipients.phone', 'broadcast_recipients.status',
                     'broadcast_recipients.attempts', 'broadcast_recipients.error', 'broadcast_recipients.message_id',
                     'broadcast_recipients.updated_at', 'contacts.name as contact_name',

@@ -85,7 +85,7 @@ class InboxController extends Controller
         }
         $messages = $selected ? DB::table('inbox_messages')->where('conversation_id', $conversation)
             ->orderByDesc('occurred_at')->orderByDesc('id')
-            ->paginate(100, ['id', 'direction', 'type', 'body', 'status', 'failure_reason', 'occurred_at', 'provider_id', 'media_name', 'media_mime', 'media_path'], 'messages')
+            ->paginate(50, ['id', 'direction', 'type', 'body', 'status', 'failure_reason', 'occurred_at', 'provider_id', 'media_name', 'media_mime', 'media_path'], 'messages')
             ->withQueryString() : null;
         if ($messages) {
             $documentIds = $messages->getCollection()->filter(fn ($message) => $message->direction === 'in' && $message->type === 'document')
@@ -111,7 +111,7 @@ class InboxController extends Controller
             'conversations' => $conversations->select(['id', 'customer_name', 'customer_phone', 'status', 'assigned_to', 'updated_at', 'last_incoming_message_id', 'last_read_message_id'])
                 ->addSelect(['last_message_body' => DB::table('inbox_messages')->select('body')
                     ->whereColumn('conversation_id', 'inbox_conversations.id')->orderByDesc('occurred_at')->orderByDesc('id')->limit(1)])
-                ->orderByDesc('updated_at')->orderByDesc('id')->paginate(30, ['*'], 'conversations')->withQueryString(),
+                ->orderByDesc('updated_at')->orderByDesc('id')->paginate(50, ['*'], 'conversations')->withQueryString(),
             'selected' => $selected,
             'windowOpen' => $selected && $selected->last_customer_at && now()->lt(Carbon::parse($selected->last_customer_at)->addHours(24)),
             'messages' => $messages,
@@ -142,7 +142,7 @@ class InboxController extends Controller
                 ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$pattern]));
         }
 
-        return response()->json($query->paginate(20, ['id', 'name', 'phone', 'opted_in']));
+        return response()->json($query->paginate(50, ['id', 'name', 'phone', 'opted_in']));
     }
 
     public function start(Request $request): RedirectResponse

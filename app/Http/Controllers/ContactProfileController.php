@@ -26,7 +26,7 @@ class ContactProfileController extends Controller
                 ->get(['contact_custom_fields.id', 'contact_custom_fields.name', 'contact_custom_values.value']),
             'notes' => DB::table('contact_notes')->leftJoin('users', 'users.id', '=', 'contact_notes.user_id')
                 ->where('contact_notes.contact_id', $record->id)->orderByDesc('contact_notes.id')
-                ->paginate(25, ['contact_notes.id', 'contact_notes.body', 'contact_notes.created_at', 'users.name as author']),
+                ->paginate(20, ['contact_notes.id', 'contact_notes.body', 'contact_notes.created_at', 'users.name as author']),
         ]);
     }
 
