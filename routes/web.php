@@ -18,6 +18,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PipelineController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QuickReplyController;
+use App\Http\Controllers\SystemSettingsController;
 use App\Http\Controllers\TranslationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WhatsAppSettingsController;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 Route::redirect('/', '/dashboard');
+Route::get('/branding/{file}', [SystemSettingsController::class, 'image'])->where('file', '[A-Za-z0-9]+\\.(png|jpg|jpeg|gif|webp)')->name('branding.image');
 Route::post('/locale/{locale}', [LocaleController::class, 'update'])->name('locale.update');
 Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('whatsapp.webhook');
 Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'receive'])->name('whatsapp.webhook.receive');
@@ -44,6 +46,7 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'password'])->name('profile.password');
     Route::get('/settings', fn () => Inertia::render('Settings'))->middleware('permission:'.Permissions::Settings)->name('settings');
+    Route::get('/settings/system', [CurrencyController::class, 'index'])->middleware('permission:'.Permissions::Settings)->name('settings.system');
     Route::get('/settings/currency', [CurrencyController::class, 'index'])->middleware('permission:'.Permissions::Settings)->name('settings.currency');
     Route::middleware('permission:'.Permissions::Inbox)->group(function (): void {
         Route::get('/settings/inbox', [InboxPreferenceController::class, 'edit'])->name('settings.inbox');
@@ -133,6 +136,7 @@ Route::middleware('auth')->group(function (): void {
     });
 
     Route::middleware('admin')->group(function (): void {
+        Route::post('/settings/system', [SystemSettingsController::class, 'update'])->name('settings.system.update');
         Route::get('/settings/api-tokens', [ApiTokenController::class, 'index'])->name('api-tokens.index');
         Route::post('/settings/api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
         Route::delete('/settings/api-tokens/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');

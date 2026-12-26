@@ -13,9 +13,19 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+        $settings = DB::table('system_settings')->where('id', 1)->first();
+        $imageUrl = fn (?string $path): ?string => $path ? route('branding.image', ['file' => basename($path)], false) : null;
 
         return [
             ...parent::share($request),
+            'branding' => [
+                'name' => $settings?->name ?? 'Namaa',
+                'login_logo_light' => $imageUrl($settings?->login_logo_light),
+                'login_logo_dark' => $imageUrl($settings?->login_logo_dark),
+                'system_logo_light' => $imageUrl($settings?->system_logo_light),
+                'system_logo_dark' => $imageUrl($settings?->system_logo_dark),
+                'favicon' => $imageUrl($settings?->favicon),
+            ],
             'auth' => [
                 'user' => $user?->only('id', 'name', 'email', 'type'),
                 'permissions' => $user?->isAdmin() ? Permissions::All : ($user?->permissions()->orderBy('permission')->pluck('permission')->all() ?? []),

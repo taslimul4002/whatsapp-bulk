@@ -6,7 +6,6 @@ import type { ComponentType } from 'react';
 document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark');
 
 createInertiaApp({
-    title: title => title ? `${title} - Namaa` : 'Namaa',
     resolve: async name => {
         const pages = import.meta.glob<{ default: ComponentType }>('./pages/*.tsx');
         const page = pages[`./pages/${name}.tsx`];

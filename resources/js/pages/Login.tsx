@@ -1,7 +1,7 @@
-import { Head, useForm } from '@inertiajs/react';
-import { MessageCircle } from 'lucide-react';
+import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import { Field, Input } from '@/components/form';
+import { BrandingHead, BrandingLogo } from '@/components/branding';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/use-translation';
 
@@ -12,12 +12,10 @@ export default function Login() {
     
     return (
         <main className="flex min-h-screen items-center justify-center p-4">
-            <Head title={t('auth.sign_in')} />
+            <BrandingHead title={t('auth.sign_in')} />
             <div className="w-full max-w-md rounded-xl border border-border bg-card p-8 shadow-sm">
-                <div className="flex items-center gap-2 text-xl font-bold">
-                    <span className="rounded-lg bg-primary p-2 text-primary-foreground">
-                        <MessageCircle size={20} />
-                    </span>Namaa
+                <div className="text-xl">
+                    <BrandingLogo location="login" />
                 </div>
                 <h1 className="mt-8 text-2xl font-semibold">{t('auth.welcome_back')}</h1>
                 <p className="mt-2 text-sm text-muted-foreground">{t('auth.continue')}</p>

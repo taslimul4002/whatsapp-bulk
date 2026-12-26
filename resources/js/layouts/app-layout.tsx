@@ -1,7 +1,8 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { Bell, ContactRound, Languages, LayoutDashboard, LogOut, Megaphone, Menu, MessageCircle, Moon, Settings, Sun, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { BrandingHead, BrandingLogo } from '@/components/branding';
 import { useTranslation } from '@/hooks/use-translation';
 import { cn } from '@/lib/utils';
 import type { Shared } from '@/types';
@@ -71,18 +72,13 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
 
     return (
         <div className="min-h-screen bg-background md:flex">
-            <Head title={title} />
+            <BrandingHead title={title} />
             {
                 open && <button aria-label={t('common.close_navigation')} className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm md:hidden" onClick={() => setOpen(false)} />
             }
             <aside className={cn('fixed inset-y-0 start-0 z-40 flex w-64 flex-col border-e border-border/70 bg-card/95 p-4 shadow-xl shadow-foreground/5 backdrop-blur-xl transition-transform md:sticky md:top-0 md:h-screen md:shadow-none', open ? 'translate-x-0' : 'max-md:-translate-x-full max-md:rtl:translate-x-full')}>
                 <div className="flex items-center justify-between gap-3 px-2 pb-7 pt-1">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-                            <MessageCircle size={20} />
-                        </span>
-                        <span className="truncate font-bold tracking-tight">Namaa</span>
-                    </div>
+                    <BrandingLogo location="system" />
                     <Button aria-label={t('common.close_menu')} variant="ghost" size="icon" className="md:hidden"
                         onClick={() => setOpen(false)}><X size={20} />
                     </Button>

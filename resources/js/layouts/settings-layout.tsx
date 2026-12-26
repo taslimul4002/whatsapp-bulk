@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Coins, KeyRound, MessageCircle, SlidersHorizontal } from 'lucide-react';
+import { KeyRound, MessageCircle, Settings2, SlidersHorizontal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from '@/hooks/use-translation';
 import AppLayout from '@/layouts/app-layout';
@@ -7,14 +7,14 @@ import { cn } from '@/lib/utils';
 import { usePage } from '@inertiajs/react';
 import type { Shared } from '@/types';
 
-type SettingsSection = 'currency' | 'whatsapp' | 'api-tokens' | 'inbox-preferences' | 'quick-replies';
+type SettingsSection = 'system' | 'whatsapp' | 'api-tokens' | 'inbox-preferences' | 'quick-replies';
 
 export default function SettingsLayout({ section, children }: { section: SettingsSection; children: ReactNode }) {
     const t = useTranslation();
     const { auth } = usePage<Shared>().props;
     const sections = [
         ...(auth.user?.type === 'admin' || auth.permissions.includes('settings.view') ? [
-            { id: 'currency', label: t('currency.title'), href: '/settings/currency', icon: Coins },
+            { id: 'system', label: t('system.title'), href: '/settings/system', icon: Settings2 },
         ] : []),
         ...(auth.user?.type === 'admin' || auth.permissions.includes('inbox.manage') ? [
             { id: 'inbox-preferences', label: t('inbox_preferences.title'), href: '/settings/inbox', icon: SlidersHorizontal },
