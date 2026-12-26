@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Permissions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,13 +24,16 @@ class AuthenticatedSessionController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+        if (! Auth::attempt([...$credentials, 'is_active' => true], $request->boolean('remember'))) {
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
 
         $request->session()->regenerate();
+        $request->session()->put('auth_session_version', $request->user()->session_version);
 
-        return redirect()->intended(route('dashboard'));
+        $request->session()->forget('url.intended');
+
+        return redirect()->route($request->user()->hasPermission(Permissions::Dashboard) ? 'dashboard' : 'profile.edit');
     }
 
     public function destroy(Request $request): RedirectResponse

@@ -1,9 +1,11 @@
 <?php
 
+use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetLocale;
+use App\Support\Permissions;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -19,13 +21,15 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
 
-        $middleware->web(append: [SetLocale::class, HandleInertiaRequests::class]);
+        $middleware->web(append: [EnsureActiveUser::class, SetLocale::class, HandleInertiaRequests::class]);
         $middleware->validateCsrfTokens(except: ['webhooks/whatsapp']);
         $middleware->alias([
             'admin' => EnsureAdmin::class,
+            'active' => EnsureActiveUser::class,
             'permission' => EnsurePermission::class,
         ]);
-        $middleware->redirectUsersTo('/profile');
+        $middleware->redirectUsersTo(fn (Request $request) => $request->user()?->hasPermission(Permissions::Dashboard)
+            ? route('dashboard') : route('profile.edit'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['access_token', 'app_secret', 'verify_token']);

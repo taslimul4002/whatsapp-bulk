@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\WhatsAppAccount;
+use App\Support\Permissions;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -11,7 +12,7 @@ class SaveWhatsAppTemplateRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() ?? false;
+        return $this->user()?->hasPermission(Permissions::Templates) ?? false;
     }
 
     public function rules(): array

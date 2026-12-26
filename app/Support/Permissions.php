@@ -18,7 +18,11 @@ class Permissions
 
     public const Flows = 'flows.manage';
 
+    public const Templates = 'templates.manage';
+
+    public const Translations = 'translations.manage';
+
     public const Settings = 'settings.view';
 
-    public const All = [self::Dashboard, self::Contacts, self::Broadcasts, self::BroadcastActivity, self::Inbox, self::Pipelines, self::Flows, self::Settings];
+    public const All = [self::Dashboard, self::Inbox, self::BroadcastActivity, self::Contacts, self::Broadcasts, self::Templates, self::Translations, self::Settings, self::Pipelines, self::Flows];
 }

@@ -45,6 +45,7 @@ class CreateAdmin extends Command
 
         $user = new User($validator->safe()->only(['name', 'email', 'password']));
         $user->type = 'admin';
+        $user->is_super_admin = ! User::withTrashed()->exists();
         $user->save();
         $this->info('Administrator created.');
 

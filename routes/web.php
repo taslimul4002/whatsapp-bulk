@@ -28,7 +28,7 @@ use App\Support\Permissions;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::redirect('/', '/dashboard');
+Route::get('/', fn () => redirect()->route(request()->user()?->hasPermission(Permissions::Dashboard) ? 'dashboard' : 'profile.edit'));
 Route::get('/branding/{file}', [SystemSettingsController::class, 'image'])->where('file', '[A-Za-z0-9]+\\.(png|jpg|jpeg|gif|webp)')->name('branding.image');
 Route::post('/locale/{locale}', [LocaleController::class, 'update'])->name('locale.update');
 Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('whatsapp.webhook');
@@ -59,6 +59,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
     Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+    Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
     Route::get('/contacts', [ContactController::class, 'index'])->middleware('permission:'.Permissions::Contacts)->name('contacts.index');
     Route::get('/pipelines', [PipelineController::class, 'index'])->middleware('permission:'.Permissions::Pipelines)->name('pipelines.index');
     Route::get('/broadcasts', [BroadcastController::class, 'index'])->middleware('permission:'.Permissions::Broadcasts)->name('broadcasts.index');
@@ -141,6 +142,9 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/settings/api-tokens', [ApiTokenController::class, 'store'])->name('api-tokens.store');
         Route::delete('/settings/api-tokens/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');
         Route::get('/dashboard/recipients.csv', [DashboardController::class, 'export'])->name('dashboard.export');
+    });
+
+    Route::middleware('permission:'.Permissions::Templates)->group(function (): void {
         Route::get('/templates', [WhatsAppTemplateController::class, 'index'])->name('templates.index');
         Route::post('/templates', [WhatsAppTemplateController::class, 'store'])->name('templates.store');
         Route::post('/templates/sync', [WhatsAppTemplateController::class, 'sync'])->name('templates.sync');
@@ -149,7 +153,9 @@ Route::middleware('auth')->group(function (): void {
         Route::delete('/templates/{template}', [WhatsAppTemplateController::class, 'destroy'])->name('templates.destroy');
         Route::post('/templates/{template}/submit', [WhatsAppTemplateController::class, 'submit'])->name('templates.submit');
         Route::post('/templates/{template}/recover', [WhatsAppTemplateController::class, 'recover'])->name('templates.recover');
+    });
 
+    Route::middleware('admin')->group(function (): void {
         Route::get('/settings/whatsapp', [WhatsAppSettingsController::class, 'edit'])->name('settings.whatsapp');
         Route::put('/settings/whatsapp', [WhatsAppSettingsController::class, 'update'])->name('settings.whatsapp.update');
         Route::post('/settings/whatsapp/test', [WhatsAppSettingsController::class, 'test'])->name('settings.whatsapp.test');
@@ -157,7 +163,9 @@ Route::middleware('auth')->group(function (): void {
         Route::patch('/settings/currency/preference', [CurrencyController::class, 'updatePreference'])->name('settings.currency.preference');
         Route::post('/settings/currency', [CurrencyController::class, 'store'])->name('settings.currency.store');
         Route::delete('/settings/currency/{currency}', [CurrencyController::class, 'destroy'])->name('settings.currency.destroy');
+    });
 
+    Route::middleware('permission:'.Permissions::Translations)->group(function (): void {
         Route::get('/translations', [TranslationController::class, 'index'])->name('translations.index');
         Route::post('/translations', [TranslationController::class, 'store'])->name('translations.store');
         Route::put('/translations/{key}', [TranslationController::class, 'update'])

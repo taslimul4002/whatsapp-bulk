@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Support\Locales;
+use App\Support\Permissions;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -13,7 +14,7 @@ class SaveTranslationRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() ?? false;
+        return $this->user()?->hasPermission(Permissions::Translations) ?? false;
     }
 
     /**

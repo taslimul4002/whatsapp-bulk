@@ -164,6 +164,6 @@ export function SearchableSelect({ children, className, value, defaultValue, dis
                 </div>)}
                 {filtered.length === 0 && <p role="status" className="px-3 py-2 text-muted-foreground">{translations['common.no_matching_options'] ?? (locale === 'ar' ? 'لا توجد خيارات مطابقة.' : 'No matching options.')}</p>}
             </div>
-        </div>, document.body)}
+        </div>, input.current?.closest('dialog[open]') ?? document.body)}
     </span>;
 }

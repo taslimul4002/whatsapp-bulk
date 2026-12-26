@@ -49,8 +49,8 @@ export default function AppLayout({ title, children, fullHeight = false }: { tit
     ];
     const managementLinks = [
         { label: t('nav.users'), href: '/users', icon: Users, visible: auth.user?.type === 'admin' },
-        { label: t('templates.title'), href: '/templates', icon: MessageCircle, visible: auth.user?.type === 'admin' },
-        { label: t('nav.translations'), href: '/translations', icon: Languages, visible: auth.user?.type === 'admin' },
+        { label: t('templates.title'), href: '/templates', icon: MessageCircle, visible: can('templates.manage') },
+        { label: t('nav.translations'), href: '/translations', icon: Languages, visible: can('translations.manage') },
     ];
     const accountLinks = [
         { label: t('nav.profile'), href: '/profile', icon: UserRound, visible: true },
