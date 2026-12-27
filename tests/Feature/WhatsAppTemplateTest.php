@@ -224,6 +224,22 @@ test('arabic template content is preserved in drafts and Meta submission', funct
     Http::assertSent(fn (Request $request) => $request['language'] === 'ar' && $request['components'] === $components);
 });
 
+test('whatsapp body formatting is preserved in the draft and Meta submission', function () {
+    templateAccount();
+    Http::preventStrayRequests();
+    Http::fake(['graph.facebook.com/v22.0/123/message_templates' => Http::response(['id' => '987', 'status' => 'PENDING'])]);
+    $body = '*Hello {{1}}* _offer_ ~old~ ```code```';
+    $this->actingAs(User::factory()->create(['type' => 'admin']))
+        ->post('/templates', [...templateInput(), 'body' => $body, 'body_examples' => ['Jane']])
+        ->assertSessionHasNoErrors();
+    $template = WhatsAppTemplate::firstOrFail();
+    expect($template->components[1]['text'])->toBe($body);
+
+    $this->post("/templates/{$template->id}/submit")->assertSessionHasNoErrors();
+
+    Http::assertSent(fn (Request $request) => $request['components'][1]['text'] === $body);
+});
+
 test('dynamic url buttons save their example for Meta submission', function () {
     templateAccount();
     $this->actingAs(User::factory()->create(['type' => 'admin']))
