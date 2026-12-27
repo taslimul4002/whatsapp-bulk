@@ -25,6 +25,12 @@ php artisan app:create-admin
 
 The command prompts for account details and a confirmed password. It does not create a default account or expose the password in command history. Public registration is disabled. Administrators create other accounts from the Users page.
 
+## VPS deployments
+
+The VPS deployment workflow currently runs manually from GitHub Actions on `master`. It requires `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` repository variables and a `DEPLOY_SSH_KEY` secret. The key must be restricted on the server to the separately installed deployment script; do not use a root SSH key.
+
+The script builds a separate release before switching `current`, preserves the server's environment file, storage and upload settings, and restarts queue workers. It refuses to deploy when migrations are pending or their status cannot be checked. Review and apply migrations manually, with a verified backup, before retrying. Failed or old releases are retained and require monitored, deliberate cleanup. A code rollback does not reverse database changes.
+
 ## Access and permissions
 
 Global administrators can manage users and assign page permissions. Ordinary users can access only pages granted by an administrator; profile and personal settings remain available to every signed-in user. Navigation visibility and route access use the same permissions, and administrative endpoints are enforced server-side.
