@@ -27,7 +27,9 @@ The command prompts for account details and a confirmed password. It does not cr
 
 ## VPS deployments
 
-The VPS deployment workflow currently runs manually from GitHub Actions on `master`. It requires `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` repository variables and a `DEPLOY_SSH_KEY` secret. The key must be restricted on the server to the separately installed deployment script; do not use a root SSH key.
+The VPS deployment workflow can be run manually from GitHub Actions on `master`. Pushes deploy automatically only when the `DEPLOY_ENABLED` repository variable is `true`. It also requires `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` repository variables and a `DEPLOY_SSH_KEY` secret. The key must be restricted on the server to the separately installed deployment script; do not use a root SSH key.
+
+For the existing VPS configuration, `.github/deploy/setup.sh` performs a one-time setup as root after fetching the reviewed commit. It refuses to overwrite existing deployment paths, saves configuration backups, and leaves the deployment private key in a root-only file for adding to GitHub. Review any setup error before retrying. Changes to the deployment script itself require a separate, reviewed update of its root-owned server copy.
 
 The script builds a separate release before switching `current`, preserves the server's environment file, storage and upload settings, and restarts queue workers. It refuses to deploy when migrations are pending or their status cannot be checked. Review and apply migrations manually, with a verified backup, before retrying. Failed or old releases are retained and require monitored, deliberate cleanup. A code rollback does not reverse database changes.
 
